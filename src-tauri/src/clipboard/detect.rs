@@ -69,6 +69,89 @@ pub fn detect_text_sub_kind(text: &str) -> Option<ClipboardSubKind> {
     None
 }
 
+/// Recognize a redundant HTML representation of plain text, not arbitrary rich HTML.
+/// Chromium/Electron may put plain selections inside a single computed-style span.
+/// Keep semantic markup, multiple text nodes, unknown attributes and explicit emphasis.
+static PLAIN_WRAPPER_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?is)^<(span|div|p|html|body)(?:\s+style\s*=\s*"([^"]*)")?\s*>(.*)</(span|div|p|html|body)\s*>$"#)
+        .expect("invalid plain wrapper regex")
+});
+
+fn is_browser_plain_style(style: &str) -> bool {
+    // Only recognize a computed-style snapshot, not a user-authored style on a span.
+    let style = style.to_ascii_lowercase();
+    if !style.contains("font-variant-ligatures:")
+        || !style.contains("font-variant-caps:")
+        || !style.contains("white-space:")
+    {
+        return false;
+    }
+    style
+        .split(';')
+        .filter(|part| !part.trim().is_empty())
+        .all(|part| {
+            let Some((name, value)) = part.split_once(':') else {
+                return false;
+            };
+            let value = value.trim();
+            match name.trim() {
+                "font-weight" => matches!(value, "normal" | "400"),
+                "font-style" | "font-variant" | "font-variant-ligatures" | "font-variant-caps"
+                | "font-feature-settings" | "font-variation-settings" => value == "normal",
+                "letter-spacing" | "word-spacing" => matches!(value, "normal" | "0px" | "0"),
+                "font-kerning" | "font-optical-sizing" | "text-rendering" | "text-decoration-skip-ink" => value == "auto",
+                "font-stretch" => matches!(value, "normal" | "100%"),
+                "font-size-adjust" => value == "none",
+                "text-decoration" | "text-decoration-line" | "text-transform" => value == "none",
+                "text-decoration-style" => value == "solid",
+                "text-decoration-thickness" => value == "auto",
+                "-webkit-text-stroke-width" => matches!(value, "0px" | "0"),
+                "text-indent" => matches!(value, "0px" | "0"),
+                "text-align" => matches!(value, "start" | "left"),
+                "float" => value == "none",
+                "display" => value == "inline",
+                "orphans" | "widows" => value == "2",
+                // A full browser snapshot includes inherited theme/font properties.
+                "color" | "background-color" | "font-family" | "font-size" | "line-height"
+                | "white-space" | "text-decoration-color" | "-webkit-text-stroke-color" => true,
+                _ => false,
+            }
+        })
+}
+
+pub fn is_redundant_plain_html(html: &str, plain: &str) -> bool {
+    let clean = html
+        .replace("<!--StartFragment-->", "")
+        .replace("<!--EndFragment-->", "");
+    let mut fragment = clean.trim();
+    for _ in 0..16 {
+        let Some(caps) = PLAIN_WRAPPER_RE.captures(fragment) else {
+            break;
+        };
+        if !caps[1].eq_ignore_ascii_case(&caps[4])
+            || caps
+                .get(2)
+                .is_some_and(|style| !is_browser_plain_style(style.as_str()))
+        {
+            return false;
+        }
+        // Borrow the captured slice from the original input, not from the capture object.
+        fragment = caps.get(3).expect("wrapper inner text").as_str().trim();
+    }
+    if fragment.contains('<') || fragment.contains('>') {
+        return false;
+    }
+    // Decode only common escaped text. Unknown entities fail closed on comparison.
+    let decoded = fragment
+        .replace("&nbsp;", "\u{a0}")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    decoded.trim() == plain.trim()
+}
+
 /// 把任意字符串规范化为可信的 CSS 颜色串：trim 后必须命中颜色 / 渐变规则
 /// 且通过 [`is_safe_css_value`] 才返回 `Some`。命令层用它给前端 `colorPreview` 兜底，
 /// 避免前端把任意文本塞进 CSS `background` 触发样式注入。

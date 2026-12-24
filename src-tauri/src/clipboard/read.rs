@@ -9,6 +9,7 @@
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ClipboardContext, ContentFormat};
 
+use super::detect::is_redundant_plain_html;
 use super::payload::{ClipboardPayload, ImagePayload, TextPayload};
 use crate::core::{AppError, Result};
 use crate::settings::{Capture, CaptureKind};
@@ -59,6 +60,15 @@ impl ClipboardReader {
                         continue;
                     };
 
+                    if kind == CaptureKind::Html
+                        && capture.text
+                        && text
+                            .html
+                            .as_deref()
+                            .is_some_and(|html| is_redundant_plain_html(html, &text.text))
+                    {
+                        continue;
+                    }
                     if text_contains_kind(text, kind) {
                         return Ok(Some(ClipboardPayload::Text(text.clone())));
                     }
