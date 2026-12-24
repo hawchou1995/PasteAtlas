@@ -1,0 +1,27 @@
+{
+  "actions": {
+    "custom": "Custom instruction",
+    "polish": "Polish",
+    "summarize": "Summarize",
+    "translateEn": "Translate to English",
+    "translateZh": "Translate to Simplified Chinese"
+  },
+  "apiKey": "API key (optional, this action only)",
+  "copied": "Result copied",
+  "copy": "Copy result",
+  "endpoint": "API base URL (Magpie or OpenAI-compatible)",
+  "export": "Export to local MCP",
+  "exported": "Local MCP handoff created",
+  "handoffNotice": "Optional MCP: creates a local file with the selected text, valid for 10 minutes. No automatic transmission. Choose a private folder and delete the file after use.",
+  "instruction": "Enter a custom instruction",
+  "model": "Model name",
+  "modelPlaceholder": "Enter the provider model ID",
+  "open": "AI text actions and MCP",
+  "operation": "Action",
+  "privacy": "Only the previewed text and chosen instruction are sent to the API you specify. The key is not saved; provider charges may apply. Secret detection is not exhaustive: review the text first.",
+  "result": "AI result (read-only preview)",
+  "send": "Confirm and send",
+  "source": "Preview before sharing (up to 16 KiB)",
+  "title": "AI text actions",
+  "unavailable": "This item is not eligible for AI/MCP."
+}

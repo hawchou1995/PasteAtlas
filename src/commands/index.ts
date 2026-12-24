@@ -331,6 +331,61 @@ const call = async <T>(
   }
 };
 
+export type AiAction =
+  | "summarize"
+  | "translateZh"
+  | "translateEn"
+  | "polish"
+  | "custom";
+
+export interface AiRequest {
+  endpoint: string;
+  model: string;
+  apiKey: string;
+  action: AiAction;
+  prompt: string;
+}
+
+export const previewAiInput = async (id: string) => {
+  return await call<string>(
+    TAURI_COMMAND.PREVIEW_AI_INPUT,
+    "commands:labels.previewAiInput",
+    { id },
+  );
+};
+
+export const runAiAction = async (
+  id: string,
+  expected: string,
+  request: AiRequest,
+) => {
+  return await call<string>(
+    TAURI_COMMAND.RUN_AI_ACTION,
+    "commands:labels.runAiAction",
+    { expected, id, request },
+  );
+};
+
+export const exportMcpHandoff = async (
+  id: string,
+  expected: string,
+  path: string,
+) => {
+  return await call<void>(
+    TAURI_COMMAND.EXPORT_MCP_HANDOFF,
+    "commands:labels.exportMcpHandoff",
+    { expected, id, path },
+  );
+};
+
+export const copyAiResult = async (text: string) => {
+  return await call<void>(
+    TAURI_COMMAND.COPY_AI_RESULT,
+    "commands:labels.copy",
+    { text },
+  );
+};
+
 /**
  * 拉取设置首屏快照；后续刷新走 `settings://updated` 事件。
  */

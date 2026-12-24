@@ -1,4 +1,5 @@
 mod admin;
+mod ai;
 mod autostart;
 mod backup;
 mod clipboard;
@@ -84,6 +85,10 @@ pub fn run() {
             commands::set_run_as_admin,
             commands::restart_as_admin,
             commands::read_clipboard,
+            commands::preview_ai_input,
+            commands::run_ai_action,
+            commands::export_mcp_handoff,
+            commands::copy_ai_result,
             commands::list_clipboard_items,
             commands::open_external_url,
             commands::list_clipboard_groups,
