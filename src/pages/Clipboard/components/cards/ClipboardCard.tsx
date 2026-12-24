@@ -35,6 +35,7 @@ interface ClipboardCardProps {
    * 点击 URL / Email 文本时打开外部链接。
    */
   onOpenLink?: () => void;
+  onAi?: () => void;
   onPointerEnter?: (event: PointerEvent<HTMLDivElement>) => void;
   onPointerLeave?: () => void;
   onPointerMove?: (event: PointerEvent<HTMLDivElement>) => void;
@@ -63,6 +64,7 @@ const ClipboardCard: FC<ClipboardCardProps> = (props) => {
     onQuickPaste,
     isLinkActive,
     onOpenLink,
+    onAi,
     onPointerEnter,
     onPointerLeave,
     onPointerMove,
@@ -168,6 +170,25 @@ const ClipboardCard: FC<ClipboardCardProps> = (props) => {
           <span className="truncate">{typeLabel}</span>
         </div>
 
+        {onAi ? (
+          <button
+            aria-label={t("ai:open")}
+            className="mr-1 ml-auto shrink-0 rounded-1 border-0 bg-transparent px-1 text-ant-primary text-xs hover:bg-ant-fill-tertiary"
+            onClick={(event) => {
+              event.stopPropagation();
+              onAi();
+            }}
+            onDoubleClick={(event) => {
+              event.stopPropagation();
+            }}
+            onMouseDown={(event) => {
+              event.stopPropagation();
+            }}
+            type="button"
+          >
+            AI
+          </button>
+        ) : null}
         <ClipboardQuickActions
           item={item}
           labels={quickActionLabels}

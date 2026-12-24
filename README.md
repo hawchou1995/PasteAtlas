@@ -12,6 +12,13 @@ PasteAtlas is an **independent Apache-2.0 fork of EcoPaste v1.1.0**. The first v
 |---|---|
 | ![PasteAtlas light theme](docs/screenshots/light.png) | ![PasteAtlas dark theme](docs/screenshots/dark.png) |
 
+## 0.2.0
+
+- 设置 → 自定义分组 → 正则分类规则：本地有序自动分类、启停、优先级、样本预览；新建非敏感文本生效，已有手动分类不覆盖。
+- 设置 → 本地数据 → 修复旧版 HTML 误分类：先检查、再确认，可撤销；保留原始 HTML 和记录元数据，不自动更改历史。
+- 普通文本重复 HTML 包装的识别修复；窗口路由按需加载，生命周期计时复用异步运行时，重复内容先去重再匹配规则。
+- 启动时延和后台资源占用需实机测量；[性能复测方法](docs/performance.md)。CI 安装包不等于正式签名发布。
+
 ## 0.1.0 初版
 
 - 沿用上游的多格式系统剪贴板历史、搜索、分组、收藏、置顶、备注、快捷键与原生预览。
@@ -29,11 +36,12 @@ Prerequisites: Windows 10/11 or macOS with native build tools, Rust toolchain fr
     pnpm install --frozen-lockfile --ignore-scripts
     pnpm tsc
     pnpm build
+    pnpm test:routes
     cargo test --locked --manifest-path src-tauri/Cargo.toml
     pnpm tauri dev
     pnpm tauri build
 
-The Windows CI workflow builds an unsigned NSIS installer if successfully completed. macOS and Windows actual desktop acceptance remain separate from CI. Linux is not claimed as supported in 0.1.0.
+The Windows CI workflow builds an unsigned NSIS installer if successfully completed. macOS and Windows actual desktop acceptance remain separate from CI. Linux is not claimed as supported.
 
 ## Architecture
 
@@ -46,3 +54,7 @@ See [DESIGN.md](DESIGN.md), [ROADMAP.md](ROADMAP.md) and [validation notes](docs
 ## Credit & license
 
 Original upstream: [ayangweb/EcoPaste v1.1.0](https://github.com/ayangweb/EcoPaste/tree/v1.1.0), commit 175126926ea89a2165cc85def0309cd5d27e744d. Copyright 2026 ayangweb. Original code retains Apache-2.0 terms; PasteAtlas changes are also Apache-2.0. Git history and LICENSE preserve upstream attribution. Visual references were independently interpreted; trademarks are the property of their respective owners.
+
+## AI and MCP (0.3.0 candidate)
+
+On a non-sensitive text card, choose **AI**, review the complete bounded plain-text input, choose a model and action, then explicitly submit. Magpie (`http://127.0.0.1:3425/v1`) or a user-provided OpenAI-compatible HTTPS API is supported. API keys are not persisted. Results are previewed; copy is explicit. Optional [local MCP handoff](integrations/mcp/README.md) exports only the selected text to a user-chosen file for a Node 20+ stdio adapter. No history search or network listener. [Signed updates and release process](docs/release.md) - unsigned candidates cannot install updates.

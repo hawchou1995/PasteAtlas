@@ -23,7 +23,7 @@ import type {
   ClipboardSubKind,
   UpdateNoteResult,
 } from "@/types/clipboard";
-import type { Settings, SettingsPatch } from "@/types/settings";
+import type { CategoryRule, Settings, SettingsPatch } from "@/types/settings";
 import { getMessageApi, getModalApi } from "@/utils/feedback";
 import { log } from "@/utils/log";
 import { confirmClearClipboardItems } from "./confirmClearClipboardItems";
@@ -250,6 +250,8 @@ export interface UpdateMetadata {
 }
 
 export interface AppUpdateStatus {
+  configured: boolean;
+  manualCheckRequested: boolean;
   currentVersion: string;
   update: UpdateMetadata | null;
 }
@@ -329,6 +331,61 @@ const call = async <T>(
 
     throw appError;
   }
+};
+
+export type AiAction =
+  | "summarize"
+  | "translateZh"
+  | "translateEn"
+  | "polish"
+  | "custom";
+
+export interface AiRequest {
+  endpoint: string;
+  model: string;
+  apiKey: string;
+  action: AiAction;
+  prompt: string;
+}
+
+export const previewAiInput = async (id: string) => {
+  return await call<string>(
+    TAURI_COMMAND.PREVIEW_AI_INPUT,
+    "commands:labels.previewAiInput",
+    { id },
+  );
+};
+
+export const runAiAction = async (
+  id: string,
+  expected: string,
+  request: AiRequest,
+) => {
+  return await call<string>(
+    TAURI_COMMAND.RUN_AI_ACTION,
+    "commands:labels.runAiAction",
+    { expected, id, request },
+  );
+};
+
+export const exportMcpHandoff = async (
+  id: string,
+  expected: string,
+  path: string,
+) => {
+  return await call<void>(
+    TAURI_COMMAND.EXPORT_MCP_HANDOFF,
+    "commands:labels.exportMcpHandoff",
+    { expected, id, path },
+  );
+};
+
+export const copyAiResult = async (text: string) => {
+  return await call<void>(
+    TAURI_COMMAND.COPY_AI_RESULT,
+    "commands:labels.copy",
+    { text },
+  );
 };
 
 /**
@@ -461,6 +518,15 @@ export const updateSettings = (patch: SettingsPatch) => {
     TAURI_COMMAND.UPDATE_SETTINGS,
     "commands:labels.saveSettings",
     { patch },
+  );
+};
+
+/** Preview draft category rules locally against an explicitly entered synthetic sample. */
+export const previewCategoryRules = (rules: CategoryRule[], sample: string) => {
+  return call<number | null>(
+    TAURI_COMMAND.PREVIEW_CATEGORY_RULES,
+    "commands:labels.previewCategoryRules",
+    { rules, sample },
   );
 };
 
@@ -1131,6 +1197,14 @@ export const deleteClipboardItem = async (
   getMessageApi().success(i18n.t("commands:messages.deleted"));
 
   return true;
+};
+
+export const maintainHtmlHistory = (undo: boolean, apply: boolean) => {
+  return call<number>(
+    TAURI_COMMAND.MAINTAIN_HTML_HISTORY,
+    "commands:labels.maintainHtmlHistory",
+    { apply, undo },
+  );
 };
 
 /**

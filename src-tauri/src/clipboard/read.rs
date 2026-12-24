@@ -9,6 +9,7 @@
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ClipboardContext, ContentFormat};
 
+use super::detect::retain_html;
 use super::payload::{ClipboardPayload, ImagePayload, TextPayload};
 use crate::core::{AppError, Result};
 use crate::settings::{Capture, CaptureKind};
@@ -51,7 +52,7 @@ impl ClipboardReader {
                 }
                 CaptureKind::Html | CaptureKind::Rtf | CaptureKind::Text => {
                     if text_payload.is_none() {
-                        text_payload = Some(self.read_text_payload()?);
+                        text_payload = Some(self.read_text_payload(capture.text && capture.html)?);
                     }
 
                     let Some(text) = text_payload.as_ref().and_then(|payload| payload.as_ref())
@@ -90,7 +91,7 @@ impl ClipboardReader {
     }
 
     /// 读取剪贴板中的文本族表示，包含纯文本、HTML 和 RTF。
-    fn read_text_payload(&self) -> Result<Option<TextPayload>> {
+    fn read_text_payload(&self, capture_text: bool) -> Result<Option<TextPayload>> {
         let has_text = self.ctx.has(ContentFormat::Text);
         let has_html = self.ctx.has(ContentFormat::Html);
         let has_rtf = self.ctx.has(ContentFormat::Rtf);
@@ -103,7 +104,7 @@ impl ClipboardReader {
         } else {
             String::new()
         };
-        let html = read_optional(has_html, || self.ctx.get_html());
+        let html = retain_html(read_optional(has_html, || self.ctx.get_html()), &text, capture_text);
         let rtf = read_optional(has_rtf, || self.ctx.get_rich_text());
 
         if text.is_empty() && html.is_none() && rtf.is_none() {

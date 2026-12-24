@@ -1,9 +1,15 @@
 {
   "about": {
+    "channelReady": "Signed update channel ready",
     "checkUpdates": "Check for updates",
+    "currentVersion": "Version {{version}} ·",
+    "lastChecked": "Last checked: {{date}}",
+    "neverChecked": "Never",
     "sponsor": "Sponsor",
     "sponsorHint": "If PasteAtlas helps your workflow, you can support the project.",
-    "sponsorQrAlt": "Sponsor QR code"
+    "sponsorQrAlt": "Sponsor QR code",
+    "statusUnknown": "Update status unavailable",
+    "updateAvailable": "Version {{version}} available"
   },
   "backup": {
     "export": {
@@ -75,7 +81,7 @@
     },
     "sections": {
       "about": {
-        "title": "App Info"
+        "title": "Software Update"
       },
       "actions": {
         "title": "Quick Actions"
@@ -414,6 +420,22 @@
           "controlLabel": "Open",
           "description": "Open the runtime log directory used for troubleshooting.",
           "title": "Log Directory"
+        },
+        "repairHtml": {
+          "confirmContent": "Found {{count}} eligible records. Convert to plain text and its subtype, retain original HTML for undo, and keep favorites, pins, groups, notes and timestamps?",
+          "controlLabel": "Check and repair",
+          "description": "Convert only confidently redundant wrappers; retain original HTML for undo. No history is deleted or merged.",
+          "empty": "No confidently misclassified records found.",
+          "success": "Repaired {{count}} history records.",
+          "title": "Repair old HTML classification"
+        },
+        "undoHtmlRepair": {
+          "confirmContent": "Restore original HTML for {{count}} records?",
+          "controlLabel": "Check and undo",
+          "description": "Restore original HTML from previous repairs; changed or deleted records are not overwritten.",
+          "empty": "No records can be restored.",
+          "success": "Restored {{count}} HTML records.",
+          "title": "Undo HTML history repair"
         }
       },
       "organizing": {
@@ -560,7 +582,7 @@
       },
       "updates": {
         "autoCheck": {
-          "description": "Periodically check whether a new PasteAtlas version is available.",
+          "description": "Off by default. Checks signed stable releases periodically; downloading and installing require confirmation. Builds without a signing channel never check online.",
           "title": "Automatically Check for Updates"
         },
         "beta": {

@@ -1,4 +1,5 @@
 mod admin;
+mod ai;
 mod autostart;
 mod backup;
 mod clipboard;
@@ -74,6 +75,12 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_macos_permissions::init());
 
+    let builder = if let Some(key) = update::public_key() {
+        builder.plugin(tauri_plugin_updater::Builder::new().pubkey(key).build())
+    } else {
+        builder
+    };
+
 
     builder
         .plugin(tauri_plugin_opener::init())
@@ -84,6 +91,10 @@ pub fn run() {
             commands::set_run_as_admin,
             commands::restart_as_admin,
             commands::read_clipboard,
+            commands::preview_ai_input,
+            commands::run_ai_action,
+            commands::export_mcp_handoff,
+            commands::copy_ai_result,
             commands::list_clipboard_items,
             commands::open_external_url,
             commands::list_clipboard_groups,
@@ -110,6 +121,7 @@ pub fn run() {
             commands::toggle_clipboard_item_pinned,
             commands::delete_clipboard_item,
             commands::clear_clipboard_items,
+            commands::maintain_html_history,
             commands::update_clipboard_item_note,
             commands::update_clipboard_item_group,
             commands::open_clipboard_item_link,
@@ -144,6 +156,7 @@ pub fn run() {
             commands::close_clipboard_preview,
             commands::get_clipboard_preview_state,
             commands::get_settings,
+            commands::preview_category_rules,
             commands::suspend_global_shortcuts,
             commands::resume_global_shortcuts,
             commands::update_settings,
@@ -237,7 +250,8 @@ pub fn run() {
                 }
             }
 
-            // Auto-update remains disabled until a PasteAtlas signing channel exists.
+            // Only signed builds schedule opt-in automatic checks.
+            update::schedule_auto_check(&handle);
 
             // Windows 冷启动文件关联：第一个实例从自身启动参数里取 `.pasteatlasbak` 路径。
             // 已运行时双击由 `single_instance` 回调处理；此处覆盖应用未启动时双击的冷启动场景，

@@ -1,7 +1,7 @@
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::core::Result;
-use crate::settings::{Settings, SettingsStore};
+use crate::settings::{CategoryRule, CompiledRules, Settings, SettingsStore};
 use crate::{admin, autostart, shortcut, tray, window};
 
 /// 与前端 `src/constants/events.ts` 的 `TAURI_EVENT.SETTINGS_UPDATED` 一一对应。
@@ -51,6 +51,20 @@ pub async fn update_settings(app: AppHandle, patch: serde_json::Value) -> Result
         })
         .unwrap_or(false);
 
+    // Validate target existence when editing rules; settings import/rebase may contain
+    // stale targets, which are safely ignored during capture until reassigned.
+    if let Some(value) = patch.pointer("/clipboard/categoryRules") {
+        let rules: Vec<CategoryRule> = serde_json::from_value(value.clone())
+            .map_err(|_| anyhow::anyhow!("invalid category rules"))?;
+        let pool = app.state::<crate::db::DatabaseState>().pool().await;
+        let ids = sqlx::query_scalar::<_, String>("SELECT id FROM clipboard_groups")
+            .fetch_all(&pool)
+            .await
+            .map_err(anyhow::Error::from)?;
+        if rules.iter().any(|rule| !ids.contains(&rule.group_id)) {
+            return Err(anyhow::anyhow!("category rule target does not exist").into());
+        }
+    }
     let next = app.state::<SettingsStore>().update(patch)?;
 
     if touches_shortcuts {
@@ -72,6 +86,12 @@ pub async fn update_settings(app: AppHandle, patch: serde_json::Value) -> Result
     emit_settings_updated(&app, &next);
 
     Ok(next)
+}
+
+/// Preview ordered rules against explicitly supplied sample text; no clipboard access.
+#[tauri::command]
+pub async fn preview_category_rules(rules: Vec<CategoryRule>, sample: String) -> Result<Option<usize>> {
+    CompiledRules::compile(&rules)?.first_match(&sample)
 }
 
 /// 恢复所有设置默认值，保留历史记录与资源文件。

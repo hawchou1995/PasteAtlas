@@ -1,4 +1,20 @@
 {
+  "categoryRules": {
+    "description": "只在本地自动归类新收录的非敏感文本，按顺序使用第一条命中有效分组的规则。手动分类及已有记录不变；最多 32 条规则，单个表达式 512 字节，超过 16 KiB 的文本不自动归类。",
+    "down": "下移",
+    "enabled": "启用规则",
+    "matched": "首条命中：{{name}}",
+    "name": "规则名",
+    "noGroups": "请先创建自定义分组。",
+    "noMatch": "未命中启用规则",
+    "pattern": "Rust 正则表达式（例如 ^PA-[0-9]+$）",
+    "preview": "测试规则",
+    "sample": "输入合成示例文本（不会读取剪贴板）",
+    "saveAndConfigure": "保存并配置正则规则",
+    "target": "目标分组",
+    "title": "正则分类规则",
+    "up": "上移"
+  },
   "empty": {
     "categories": {
       "files": "文件",

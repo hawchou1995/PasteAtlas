@@ -10,6 +10,7 @@ import {
   updateClipboardGroup,
   updateClipboardGroupsLayout,
 } from "@/commands";
+import CategoryRulesModal from "@/components/CategoryRulesModal";
 import ClipboardGroupIcon from "@/components/ClipboardGroupIcon";
 import ClipboardGroupModal from "@/components/ClipboardGroupModal";
 import CustomIconButton from "@/components/CustomIconButton";
@@ -54,6 +55,7 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
   const [treeOrder, setTreeOrder] = useState<string[]>([]);
   const [checkedKeys, setCheckedKeys] = useState<Key[]>([]);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [groupModalMode, setGroupModalMode] =
     useState<GroupModalMode>("create");
   const [treeResetKey, setTreeResetKey] = useState(0);
@@ -63,7 +65,10 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
   const deleteGroupRef = useRef<ClipboardGroupRecord | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setRulesModalOpen(false);
+      return;
+    }
 
     setGroups(initialGroups);
     setTreeOrder(resolveInitialOrder(initialGroups));
@@ -192,7 +197,12 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
   };
 
   const footerExtra = (
-    <Button onClick={openCreateModal}>{t("common:actions.add")}</Button>
+    <div className="flex gap-2">
+      <Button onClick={openCreateModal}>{t("common:actions.add")}</Button>
+      <Button onClick={() => setRulesModalOpen(true)}>
+        {t("clipboard:categoryRules.title")}
+      </Button>
+    </div>
   );
   const treeData = buildTreeData(
     groups,
@@ -218,6 +228,13 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
         title={t("clipboard:groups.manage")}
         treeData={treeData}
       />
+
+      {open && rulesModalOpen && (
+        <CategoryRulesModal
+          groups={groups}
+          onClose={() => setRulesModalOpen(false)}
+        />
+      )}
 
       <ClipboardGroupModal
         group={editingGroup}

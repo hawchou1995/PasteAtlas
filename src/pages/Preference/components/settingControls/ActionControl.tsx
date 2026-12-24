@@ -16,6 +16,7 @@ import {
   getWindowLifecycleSnapshot,
   inspectHistoryBackup,
   listClipboardGroups,
+  maintainHtmlHistory,
   openExternalUrl,
   openOnboarding,
   openPreferenceDirectory,
@@ -31,7 +32,7 @@ import { GITHUB_URL } from "@/constants/urls";
 import { WINDOW_LABEL } from "@/constants/windows";
 import { resetSettings } from "@/stores/settings";
 import type { ClipboardGroupRecord } from "@/types/clipboard";
-import { getModalApi } from "@/utils/feedback";
+import { getMessageApi, getModalApi } from "@/utils/feedback";
 import { log } from "@/utils/log";
 import type { PreferenceSetting } from "../../types/preferences";
 import { translatePreferenceControlLabel } from "../../utils/preferenceI18n";
@@ -43,6 +44,8 @@ const BACKUP_EXTENSION = "pasteatlasbak";
 const ABOUT_CHECK_UPDATES_SETTING_ID = "about.checkUpdates";
 const ABOUT_GITHUB_SETTING_ID = "about.github";
 const CLEAN_CACHE_SETTING_ID = "localData.cleanCache";
+const REPAIR_HTML_SETTING_ID = "localData.repairHtml";
+const UNDO_HTML_REPAIR_SETTING_ID = "localData.undoHtmlRepair";
 const CUSTOM_GROUPS_SETTING_ID = "organizing.customGroups";
 const DATA_DIRECTORY_SETTING_ID = "localData.dataDirectory";
 const EXPORT_BACKUP_SETTING_ID = "backup.exportHistory";
@@ -320,7 +323,49 @@ const ActionControl: FC<ActionControlProps> = (props) => {
     markActionComplete();
   };
 
+  const confirmHtmlMaintenance = async (undo: boolean) => {
+    const prefix = undo
+      ? "preferences:schema.settings.localData.undoHtmlRepair"
+      : "preferences:schema.settings.localData.repairHtml";
+    setLoading(true);
+    try {
+      const count = await runWithKeepalive("preview-html-maintenance", () => {
+        return maintainHtmlHistory(undo, false);
+      });
+      if (!count) {
+        getMessageApi().info(t(`${prefix}.empty`));
+        return;
+      }
+      getModalApi().confirm({
+        cancelText: t("common:actions.cancel"),
+        centered: true,
+        content: t(`${prefix}.confirmContent`, { count }),
+        okText: t(`${prefix}.controlLabel`),
+        onOk: async () => {
+          const changed = await runWithKeepalive(
+            "apply-html-maintenance",
+            () => {
+              return maintainHtmlHistory(undo, true);
+            },
+          );
+          getMessageApi().success(t(`${prefix}.success`, { count: changed }));
+          markActionComplete();
+        },
+        title: t(`${prefix}.title`),
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleClick = async () => {
+    if (
+      setting.id === REPAIR_HTML_SETTING_ID ||
+      setting.id === UNDO_HTML_REPAIR_SETTING_ID
+    ) {
+      await confirmHtmlMaintenance(setting.id === UNDO_HTML_REPAIR_SETTING_ID);
+      return;
+    }
     if (setting.id === ABOUT_CHECK_UPDATES_SETTING_ID) {
       await runWithKeepalive("open-update-window", openUpdateWindow);
       markActionComplete();

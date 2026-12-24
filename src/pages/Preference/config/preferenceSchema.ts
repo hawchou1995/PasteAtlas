@@ -786,6 +786,16 @@ export const preferenceTabs: PreferenceTab[] = [
             id: "localData.cleanCache",
             keywords: ["cache", "clean", "storage"],
           },
+          {
+            control: { type: "action" },
+            id: "localData.repairHtml",
+            keywords: ["html", "plain", "history", "repair"],
+          },
+          {
+            control: { type: "action" },
+            id: "localData.undoHtmlRepair",
+            keywords: ["html", "history", "undo"],
+          },
         ],
       },
       {
@@ -827,6 +837,32 @@ export const preferenceTabs: PreferenceTab[] = [
       {
         id: "about",
         settings: [
+          {
+            control: { type: "action" },
+            id: "about.checkUpdates",
+            keywords: ["version", "update", "release"],
+          },
+          {
+            control: { type: "switch" },
+            id: "updates.autoCheck",
+            keywords: ["automatic", "updates"],
+            path: ["update", "autoCheck"],
+            value: (settings) => settings.update.autoCheck,
+          },
+          {
+            control: {
+              options: [
+                { value: "daily" },
+                { value: "weekly" },
+                { value: "monthly" },
+              ],
+              type: "select",
+            },
+            disabledWhen: (settings) => !settings.update.autoCheck,
+            id: "updates.frequency",
+            path: ["update", "frequency"],
+            value: (settings) => settings.update.frequency,
+          },
           {
             control: { type: "action" },
             id: "about.github",

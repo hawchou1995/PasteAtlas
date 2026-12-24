@@ -6,7 +6,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type TopItemListProps,
@@ -62,6 +62,8 @@ import {
 import ClipboardCard from "./cards/ClipboardCard";
 import NoteModal from "./NoteModal";
 
+const AiActionsModal = lazy(() => import("./AiActionsModal"));
+
 /** 前 10 项的快捷键：index 0-8 对应 1-9，index 9 对应 0 */
 const KEY_HINTS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 
@@ -90,6 +92,7 @@ const List: FC = () => {
   const [isModifierPressed, setIsModifierPressed] = useState(false);
   const [customGroups, setCustomGroups] = useState<ClipboardGroupRecord[]>([]);
   const [noteTarget, setNoteTarget] = useState<ClipboardItem | null>(null);
+  const [aiTarget, setAiTarget] = useState<string | null>(null);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const isAtTopRef = useRef(true);
   const itemElementMapRef = useRef(new Map<string, HTMLDivElement>());
@@ -807,6 +810,16 @@ const List: FC = () => {
     >
       <VirtuosoScroller>{renderVirtuoso}</VirtuosoScroller>
 
+      {aiTarget !== null ? (
+        <Suspense fallback={<Spin />}>
+          <AiActionsModal
+            itemId={aiTarget}
+            onClose={() => {
+              setAiTarget(null);
+            }}
+          />
+        </Suspense>
+      ) : null}
       <NoteModal
         item={noteTarget}
         onClose={handleCloseNote}
@@ -863,6 +876,11 @@ const List: FC = () => {
     const handleOpenLink = () => {
       closePreview("openLink");
       openClipboardItemLink(item.id, item.subKind === "email");
+    };
+
+    const handleOpenAi = () => {
+      closePreview("aiAction");
+      setAiTarget(item.id);
     };
 
     const handleEditNote = () => {
@@ -1018,6 +1036,9 @@ const List: FC = () => {
               : item.id === selectedId
           }
           item={item}
+          onAi={
+            item.kind === "text" && !item.isSensitive ? handleOpenAi : void 0
+          }
           onAuxClick={handleAuxClick}
           onDoubleClick={handleDoubleClick}
           onMouseDown={handleMouseDown}

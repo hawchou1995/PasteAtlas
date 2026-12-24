@@ -19,7 +19,12 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm tsc
       - run: pnpm test:theme
+      - run: node --test scripts/check-preference-update.mjs
+      - run: pnpm exec tsx --test scripts/check-update-intent.test.ts
+      - run: node --test integrations/mcp/handoff.test.mjs
+      - run: python scripts/test-release-manifest.py
       - run: pnpm build
+      - run: pnpm test:routes
       - run: rustup toolchain install 1.96.0 --profile minimal
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: pnpm tauri build --bundles nsis
@@ -27,4 +32,11 @@ jobs:
         with:
           name: PasteAtlas-Windows-x64-unsigned
           path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PasteAtlas-MCP-stdio
+          path: |
+            integrations/mcp/pasteatlas-handoff.mjs
+            integrations/mcp/README.md
           if-no-files-found: error

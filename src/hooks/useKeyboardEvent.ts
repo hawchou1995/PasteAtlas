@@ -40,6 +40,7 @@ export const useKeyboardEvent = (
   const handlerRef = useLatest(handler);
 
   const handleBrowserEvent = (event: KeyboardEvent) => {
+    if (hasVisibleModal()) return;
     if (isWindowsClipboardWindow) {
       const editableTarget = findEditableElement(event.target);
       if (editableTarget) {
@@ -56,6 +57,7 @@ export const useKeyboardEvent = (
 
   useTauriListen<NavEventPayload>(TAURI_EVENT.KEYBOARD_NAV, (event) => {
     if (!isWindowsClipboardWindow) return;
+    if (hasVisibleModal()) return;
     if (shouldUseNativeEditableKeyboard(document.activeElement)) return;
 
     const { type: payloadType, ...rest } = event.payload;
@@ -98,4 +100,13 @@ function shouldHandoffEditableKeyboard(
   if (!target.closest(EDITABLE_GLOBAL_KEYBOARD_SELECTOR)) return false;
 
   return EDITABLE_GLOBAL_HANDOFF_KEYS.has(event.key);
+}
+
+/** Keep clipboard shortcuts from pasting or deleting items behind a dialog. */
+function hasVisibleModal() {
+  return Array.from(
+    document.querySelectorAll('[role="dialog"][aria-modal="true"]'),
+  ).some((dialog) => {
+    return dialog.getClientRects().length > 0;
+  });
 }

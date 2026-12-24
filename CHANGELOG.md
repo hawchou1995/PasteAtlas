@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.2] - Candidate
+
+- Manual update checks always refresh the signed release feed instead of displaying stale cached releases.
+
+## [0.3.1] - Candidate
+
+- Unify the About page update entry, schedule, status and last check time.
+
+## [0.3.0] - Candidate
+
+- Main-panel regex rule access and group-linked rule creation.
+- Explicit, bounded AI text actions using user-supplied OpenAI-compatible API configuration; local, optional MCP handoff.
+- About-page signed update checks and optional periodic checking, reviewed multi-platform release workflow.
+- No automatic exposure of clipboard history; signing keys required for the stable updater.
+
+## PasteAtlas 0.2.0 (2026-12-24)
+
+- Local ordered regex category rules, safe preview and disabled-rule validation.
+- Redundant HTML classification and opt-in, reversible repair of existing history.
+- Lazy window routes, shared async lifecycle timers, and deduplication before regex matching.
+- Version synchronization and a route bundle regression gate.
+
+
 ## [1.1.0](https://github.com/EcoPasteHub/EcoPaste/compare/v1.0.0...v1.1.0) (2026-07-22)
 
 ### ✨ Features

@@ -1,4 +1,20 @@
 {
+  "categoryRules": {
+    "description": "Categorize new non-sensitive text locally using the first matching rule with an existing group. Manual assignments and old records stay unchanged. Max 32 rules, 512 bytes per pattern; text over 16 KiB is skipped.",
+    "down": "Move down",
+    "enabled": "Enable rule",
+    "matched": "First match: {{name}}",
+    "name": "Rule name",
+    "noGroups": "Create a custom group first.",
+    "noMatch": "No enabled rule matched",
+    "pattern": "Rust regex (e.g. ^PA-[0-9]+$)",
+    "preview": "Test rules",
+    "sample": "Enter synthetic sample text (no clipboard access)",
+    "saveAndConfigure": "Save & configure regex rules",
+    "target": "Target group",
+    "title": "Regex category rules",
+    "up": "Move up"
+  },
   "empty": {
     "categories": {
       "files": "file",

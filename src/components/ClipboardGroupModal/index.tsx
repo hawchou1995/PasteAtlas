@@ -1,5 +1,5 @@
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { Form, type GetRef, Input, Modal } from "antd";
+import { Button, Form, type GetRef, Input, Modal } from "antd";
 import type { FC, MouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -45,7 +45,11 @@ interface ClipboardGroupModalProps {
   group: ClipboardGroupRecord | null;
   mode: GroupModalMode;
   onCancel: () => void;
-  onSubmit: (input: ClipboardGroupInput) => Promise<void>;
+  onSubmit: (
+    input: ClipboardGroupInput,
+    configureRules?: boolean,
+  ) => Promise<void>;
+  showCategoryRules?: boolean;
   open: boolean;
 }
 
@@ -72,11 +76,12 @@ const buildInitialValues = (
  * 自定义分组新增 / 编辑共享弹框。
  */
 const ClipboardGroupModal: FC<ClipboardGroupModalProps> = (props) => {
-  const { group, mode, onCancel, onSubmit, open } = props;
+  const { group, mode, onCancel, onSubmit, open, showCategoryRules } = props;
   const { t } = useTranslation(["clipboard", "common"]);
   const [form] = Form.useForm<ClipboardGroupFormValues>();
 
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const nameInputRef = useRef<InputRef>(null);
   const icon = Form.useWatch("icon", form) ?? DEFAULT_GROUP_ICON;
 
@@ -100,20 +105,36 @@ const ClipboardGroupModal: FC<ClipboardGroupModalProps> = (props) => {
   /**
    * 提交表单，交由调用方决定是新增还是更新。
    */
-  const handleSubmit = async () => {
-    const values = await form.validateFields();
+  const handleSubmit = async (configureRules = false) => {
+    if (submittingRef.current) return;
 
+    submittingRef.current = true;
     setSubmitting(true);
 
     try {
-      await onSubmit({
-        icon: values.icon,
-        isHidden: group?.isHidden ?? false,
-        name: values.name,
-      });
+      const values = await form.validateFields();
+      await onSubmit(
+        {
+          icon: values.icon,
+          isHidden: group?.isHidden ?? false,
+          name: values.name,
+        },
+        configureRules,
+      );
+    } catch {
+      // Form and command wrapper show validation or persistence errors.
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
+  };
+
+  const save = async () => {
+    await handleSubmit();
+  };
+
+  const saveAndConfigureRules = async () => {
+    await handleSubmit(true);
   };
 
   /**
@@ -160,12 +181,15 @@ const ClipboardGroupModal: FC<ClipboardGroupModalProps> = (props) => {
   return (
     <Modal
       afterOpenChange={handleAfterOpenChange}
+      cancelButtonProps={{ disabled: submitting }}
+      closable={!submitting}
       confirmLoading={submitting}
       destroyOnHidden
+      keyboard={!submitting}
       mask={{ closable: false }}
       okText={t("common:actions.save")}
       onCancel={onCancel}
-      onOk={handleSubmit}
+      onOk={save}
       open={open}
       title={title}
     >
@@ -249,6 +273,12 @@ const ClipboardGroupModal: FC<ClipboardGroupModalProps> = (props) => {
             </div>
           </div>
         </Form.Item>
+
+        {showCategoryRules && (
+          <Button block disabled={submitting} onClick={saveAndConfigureRules}>
+            {t("clipboard:categoryRules.saveAndConfigure")}
+          </Button>
+        )}
       </Form>
     </Modal>
   );

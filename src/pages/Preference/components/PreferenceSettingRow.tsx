@@ -15,6 +15,7 @@ import type {
   PreferenceSettingChangeHandler,
 } from "../types/preferences";
 import { translatePreferenceSetting } from "../utils/preferenceI18n";
+import AboutUpdateSummary from "./AboutUpdateSummary";
 import PreferenceStatusBadge from "./PreferenceStatusBadge";
 import PreferenceSettingControl from "./settingControls/PreferenceSettingControl";
 import { resolveSettingVisual } from "./settingControls/settingVisual";
@@ -140,7 +141,11 @@ const PreferenceSettingRow: FC<PreferenceSettingRowProps> = (props) => {
             { "break-all": setting.id === "localData.dataDirectory" },
           )}
         >
-          {resolveSettingDescription(t, setting, storageLocation)}
+          {setting.id === "about.checkUpdates" ? (
+            <AboutUpdateSummary lastCheckedAt={settings.update.lastCheckedAt} />
+          ) : (
+            resolveSettingDescription(t, setting, storageLocation)
+          )}
         </div>
       </div>
 

@@ -183,6 +183,13 @@ export interface Onboarding {
   legacyImport: OnboardingLegacyImport;
 }
 
+export interface CategoryRule {
+  name: string;
+  pattern: string;
+  groupId: string;
+  enabled: boolean;
+}
+
 export interface Clipboard {
   capture: Capture;
   content: Content;
@@ -194,6 +201,7 @@ export interface Clipboard {
   preview: Preview;
   feedback: Feedback;
   filters: Filters;
+  categoryRules: CategoryRule[];
 }
 
 export interface Update {

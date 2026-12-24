@@ -1,0 +1,27 @@
+{
+  "actions": {
+    "custom": "自定义指令",
+    "polish": "润色",
+    "summarize": "摘要",
+    "translateEn": "翻译为英文",
+    "translateZh": "翻译为简体中文"
+  },
+  "apiKey": "API Key（可选，本次使用）",
+  "copied": "已复制结果",
+  "copy": "复制结果",
+  "endpoint": "API 基址（Magpie 或 OpenAI 兼容）",
+  "export": "导出至本地 MCP",
+  "exported": "已生成本地 MCP 交接文件",
+  "handoffNotice": "可选 MCP：只生成所选文本的本地文件，10 分钟内有效。不会自动发送，建议使用私有目录，使用后手动删除。",
+  "instruction": "输入自定义指令",
+  "model": "模型名称",
+  "modelPlaceholder": "输入服务商提供的模型 ID",
+  "open": "AI 文本处理与 MCP",
+  "operation": "处理方式",
+  "privacy": "仅发送下方已预览的文本和所选指令到用户指定的 API。密钥不会保存，可能产生服务商费用；敏感识别并非万能，请确认无隐私内容。",
+  "result": "AI 结果（只读预览）",
+  "send": "确认发送并处理",
+  "source": "发送前预览（最多 16 KiB）",
+  "title": "AI 文本处理",
+  "unavailable": "此内容不可用于 AI/MCP。"
+}
