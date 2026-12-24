@@ -151,6 +151,16 @@ pub struct Clipboard {
     pub preview: Preview,
     pub feedback: Feedback,
     pub filters: Filters,
+    pub category_rules: Vec<CategoryRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryRule {
+    pub name: String,
+    pub pattern: String,
+    pub group_id: String,
+    pub enabled: bool,
 }
 
 /// 剪贴板内容类型采集开关。关闭后监听与手动读取都不入库对应类型。

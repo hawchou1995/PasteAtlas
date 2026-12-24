@@ -2,9 +2,11 @@
 //!
 //! 启动顺序：`init` 先建 store 并 manage 进 Tauri State，其它子系统（如全局快捷键）按需读取初始值。
 
+mod category_rules;
 mod model;
 mod store;
 
+pub use category_rules::CompiledRules;
 pub use model::*;
 pub use store::SettingsStore;
 

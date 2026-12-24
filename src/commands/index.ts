@@ -23,7 +23,7 @@ import type {
   ClipboardSubKind,
   UpdateNoteResult,
 } from "@/types/clipboard";
-import type { Settings, SettingsPatch } from "@/types/settings";
+import type { CategoryRule, Settings, SettingsPatch } from "@/types/settings";
 import { getMessageApi, getModalApi } from "@/utils/feedback";
 import { log } from "@/utils/log";
 import { confirmClearClipboardItems } from "./confirmClearClipboardItems";
@@ -461,6 +461,15 @@ export const updateSettings = (patch: SettingsPatch) => {
     TAURI_COMMAND.UPDATE_SETTINGS,
     "commands:labels.saveSettings",
     { patch },
+  );
+};
+
+/** Preview draft category rules locally against an explicitly entered synthetic sample. */
+export const previewCategoryRules = (rules: CategoryRule[], sample: string) => {
+  return call<number | null>(
+    TAURI_COMMAND.PREVIEW_CATEGORY_RULES,
+    "commands:labels.previewCategoryRules",
+    { rules, sample },
   );
 };
 
