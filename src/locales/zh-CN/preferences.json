@@ -414,6 +414,22 @@
           "controlLabel": "打开",
           "description": "打开用于排查问题的运行日志目录。",
           "title": "日志目录"
+        },
+        "repairHtml": {
+          "confirmContent": "找到 {{count}} 条可修复记录。将转换为文本及对应子类型、保留原始 HTML 以便撤销，保留收藏、置顶、分组、备注和时间。确认继续？",
+          "controlLabel": "检查并修复",
+          "description": "仅修正可确认的普通文本外壳，原 HTML 可撤销恢复；不删除或合并历史。",
+          "empty": "没有可确认的误分类记录。",
+          "success": "已修复 {{count}} 条历史记录。",
+          "title": "修复旧版 HTML 误分类"
+        },
+        "undoHtmlRepair": {
+          "confirmContent": "可恢复 {{count}} 条已修复记录的原 HTML，确认继续？",
+          "controlLabel": "检查并撤销",
+          "description": "恢复先前修复的原始 HTML。已变化或删除的记录不会被覆盖。",
+          "empty": "没有可撤销的记录。",
+          "success": "已恢复 {{count}} 条原始 HTML 记录。",
+          "title": "撤销历史 HTML 修复"
         }
       },
       "organizing": {

@@ -786,6 +786,16 @@ export const preferenceTabs: PreferenceTab[] = [
             id: "localData.cleanCache",
             keywords: ["cache", "clean", "storage"],
           },
+          {
+            control: { type: "action" },
+            id: "localData.repairHtml",
+            keywords: ["html", "plain", "history", "repair"],
+          },
+          {
+            control: { type: "action" },
+            id: "localData.undoHtmlRepair",
+            keywords: ["html", "history", "undo"],
+          },
         ],
       },
       {

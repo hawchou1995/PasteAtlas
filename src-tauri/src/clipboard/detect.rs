@@ -75,12 +75,12 @@ pub fn retain_html(html: Option<String>, plain: &str, capture_text: bool) -> Opt
     html.filter(|html| !capture_text || !redundant_html(html, plain))
 }
 
-fn redundant_html(html: &str, plain: &str) -> bool {
+pub(crate) fn redundant_html(html: &str, plain: &str) -> bool {
     let mut fragment = html.trim();
     // Strip bounded, matching outer wrappers without scanning/copying the full text per layer.
     for _ in 0..16 {
-        if let Some(inner) = fragment.strip_prefix("<!--StartFragment-->") {
-            let Some(inner) = inner.strip_suffix("<!--EndFragment-->") else { return false; };
+        if let Some(inner) = fragment.strip_prefix("<!--StartFragment-->").or_else(|| fragment.strip_prefix("<!--StartFragment -->")) {
+            let Some(inner) = inner.strip_suffix("<!--EndFragment-->").or_else(|| inner.strip_suffix("<!--EndFragment -->")) else { return false; };
             fragment = inner.trim();
             continue;
         }
@@ -203,6 +203,7 @@ mod tests {
     fn plain_html_capture_is_conservative() {
         for (html, plain, discard) in [
             ("<span>普通文字</span>", "普通文字", true),
+            ("<!--StartFragment --><span>普通文字</span><!--EndFragment -->", "普通文字", true),
             ("<html><body><!--StartFragment--><div>普通文字</div><!--EndFragment--></body></html>", "普通文字", true),
             (r#"<span style="color: rgb(220, 220, 220); font-family: Arial; font-size: 14px; font-weight: 400; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; white-space: normal;">普通文字</span>"#, "普通文字", true),
             ("<span>https://example.com?x=1&amp;y=2</span>", "https://example.com?x=1&y=2", true),

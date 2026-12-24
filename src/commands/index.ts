@@ -1133,6 +1133,14 @@ export const deleteClipboardItem = async (
   return true;
 };
 
+export const maintainHtmlHistory = (undo: boolean, apply: boolean) => {
+  return call<number>(
+    TAURI_COMMAND.MAINTAIN_HTML_HISTORY,
+    "commands:labels.maintainHtmlHistory",
+    { apply, undo },
+  );
+};
+
 /**
  * 清空剪贴板历史；默认保留收藏和置顶，确认选项决定是否连带删除受保护记录。
  */
