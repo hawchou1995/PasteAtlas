@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn default_sensitive_settings_collect_and_mark_token_text() {
+    fn default_sensitive_settings_skip_token_text() {
         let (_d, s) = store();
         let item = build_item_with_settings(
             &s,
@@ -706,10 +706,9 @@ mod tests {
             &Sensitive::default(),
             false,
         )
-        .unwrap()
         .unwrap();
 
-        assert!(item.is_sensitive);
+        assert!(item.is_none());
     }
 
     #[test]
