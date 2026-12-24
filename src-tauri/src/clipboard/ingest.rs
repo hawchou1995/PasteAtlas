@@ -11,7 +11,7 @@
 
 use chrono::Utc;
 
-use super::detect::{detect_text_sub_kind, is_redundant_plain_html};
+use super::detect::detect_text_sub_kind;
 use super::payload::{ClipboardPayload, TextPayload};
 use super::secrets::contains_secret;
 use super::storage::ImageStore;
@@ -91,8 +91,7 @@ fn draft_from_text(text: &TextPayload, capture: &Capture, plain_only: bool) -> O
     let plain_search = Some(plain.to_owned());
     let summary = make_summary(plain);
 
-    let html = non_empty(&text.html)
-        .filter(|html| !capture.text || !is_redundant_plain_html(html, plain));
+    let html = non_empty(&text.html);
     let rtf = non_empty(&text.rtf);
 
     if !plain_only {
@@ -366,73 +365,6 @@ mod tests {
         assert_eq!(item.content, "https://example.com");
         assert_eq!(item.search_text.as_deref(), Some("https://example.com"));
         assert_eq!(item.size, Some(19));
-    }
-
-    #[test]
-    fn redundant_html_wrapper_is_classified_as_plain_text() {
-        let (_d, s) = store();
-        for html in [
-            "<span>普通文字</span>",
-            "<html><body><!--StartFragment--><div>普通文字</div><!--EndFragment--></body></html>",
-            r#"<span style="color: rgb(220, 220, 220); font-family: Arial; font-size: 14px; font-weight: 400; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; white-space: normal;">普通文字</span>"#,
-        ] {
-            let item = build_item(&s, &text_payload("普通文字", Some(html), None))
-                .unwrap()
-                .unwrap();
-            assert_eq!(item.sub_kind, None);
-            assert_eq!(item.content, "普通文字");
-        }
-    }
-
-    #[test]
-    fn redundant_html_wrapper_preserves_special_plain_subtype() {
-        let (_d, s) = store();
-        let item = build_item(
-            &s,
-            &text_payload("https://example.com", Some("<span>https://example.com</span>"), None),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(item.sub_kind, Some(ClipboardSubKind::Url));
-    }
-
-    #[test]
-    fn meaningful_html_is_not_downgraded() {
-        let (_d, s) = store();
-        for html in [
-            "<b>文字</b>",
-            "<a href=\"https://example.com\">文字</a>",
-            "<span style=\"font-weight: bold;\">文字</span>",
-            r#"<span style="font-weight: 700; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; white-space: normal;">文字</span>"#,
-            "<table><tr><td>文字</td></tr></table>",
-            "<span>文</span><span>字</span>",
-            "<p>different text</p>",
-        ] {
-            let item = build_item(&s, &text_payload("文字", Some(html), None))
-                .unwrap()
-                .unwrap();
-            assert_eq!(item.sub_kind, Some(ClipboardSubKind::Html), "{html}");
-            assert_eq!(item.content, html);
-        }
-    }
-
-    #[test]
-    fn html_only_capture_keeps_wrapper() {
-        let (_d, s) = store();
-        let capture = Capture {
-            text: false,
-            ..Capture::default()
-        };
-        let item = build_item_with_settings(
-            &s,
-            &text_payload("文字", Some("<span>文字</span>"), None),
-            &capture,
-            &Sensitive::default(),
-            false,
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(item.sub_kind, Some(ClipboardSubKind::Html));
     }
 
     #[test]

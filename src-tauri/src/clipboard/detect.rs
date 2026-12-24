@@ -69,87 +69,63 @@ pub fn detect_text_sub_kind(text: &str) -> Option<ClipboardSubKind> {
     None
 }
 
-/// Recognize a redundant HTML representation of plain text, not arbitrary rich HTML.
-/// Chromium/Electron may put plain selections inside a single computed-style span.
-/// Keep semantic markup, multiple text nodes, unknown attributes and explicit emphasis.
-static PLAIN_WRAPPER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?is)^<(span|div|p|html|body)(?:\s+style\s*=\s*"([^"]*)")?\s*>(.*)</(span|div|p|html|body)\s*>$"#)
-        .expect("invalid plain wrapper regex")
-});
+/// Discard only known redundant HTML wrappers when plain capture is enabled.
+/// Semantic markup, unknown styles and differing text retain the original HTML.
+pub fn retain_html(html: Option<String>, plain: &str, capture_text: bool) -> Option<String> {
+    html.filter(|html| !capture_text || !redundant_html(html, plain))
+}
 
-fn is_browser_plain_style(style: &str) -> bool {
-    // Only recognize a computed-style snapshot, not a user-authored style on a span.
-    let style = style.to_ascii_lowercase();
-    if !style.contains("font-variant-ligatures:")
-        || !style.contains("font-variant-caps:")
-        || !style.contains("white-space:")
-    {
-        return false;
+fn redundant_html(html: &str, plain: &str) -> bool {
+    let mut fragment = html.trim();
+    // Strip bounded, matching outer wrappers without scanning/copying the full text per layer.
+    for _ in 0..16 {
+        if let Some(inner) = fragment.strip_prefix("<!--StartFragment-->") {
+            let Some(inner) = inner.strip_suffix("<!--EndFragment-->") else { return false; };
+            fragment = inner.trim();
+            continue;
+        }
+        if !fragment.starts_with('<') { break; }
+        let Some((opening, rest)) = fragment[1..].split_once('>') else { return false; };
+        let Some((inner, closing)) = rest.rsplit_once("</") else { return false; };
+        let (tag, attrs) = opening.split_once(' ').unwrap_or((opening, ""));
+        if !["span", "div", "p", "html", "body"].iter().any(|v| tag.eq_ignore_ascii_case(v))
+            || !closing.strip_suffix('>').is_some_and(|end| tag.eq_ignore_ascii_case(end.trim()))
+            || (!attrs.trim().is_empty() && !browser_plain_style(attrs.trim()))
+        { return false; }
+        fragment = inner.trim();
     }
-    style
-        .split(';')
-        .filter(|part| !part.trim().is_empty())
-        .all(|part| {
-            let Some((name, value)) = part.split_once(':') else {
-                return false;
-            };
+    if fragment.contains('<') || fragment.contains('>') { return false; }
+    let plain = plain.trim();
+    // Common case: exact comparison, no allocation or entity decoding.
+    fragment == plain || (fragment.contains('&') && fragment
+        .replace("&nbsp;", "\u{a0}").replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").trim() == plain)
+}
+
+fn browser_plain_style(attrs: &str) -> bool {
+    let Some(style) = attrs.strip_prefix("style=\"").and_then(|v| v.strip_suffix('"')) else { return false; };
+    // Only computed browser snapshots, not arbitrary authored inline styles.
+    ["font-variant-ligatures:", "font-variant-caps:", "white-space:"].iter().all(|v| style.contains(*v))
+        && style.split(';').filter(|part| !part.trim().is_empty()).all(|part| {
+            let Some((name, value)) = part.split_once(':') else { return false; };
             let value = value.trim();
             match name.trim() {
                 "font-weight" => matches!(value, "normal" | "400"),
                 "font-style" | "font-variant" | "font-variant-ligatures" | "font-variant-caps"
                 | "font-feature-settings" | "font-variation-settings" => value == "normal",
-                "letter-spacing" | "word-spacing" => matches!(value, "normal" | "0px" | "0"),
-                "font-kerning" | "font-optical-sizing" | "text-rendering" | "text-decoration-skip-ink" => value == "auto",
-                "font-stretch" => matches!(value, "normal" | "100%"),
-                "font-size-adjust" => value == "none",
-                "text-decoration" | "text-decoration-line" | "text-transform" => value == "none",
+                "letter-spacing" | "word-spacing" | "text-indent" | "-webkit-text-stroke-width" => matches!(value, "normal" | "0px" | "0"),
+                "text-decoration" | "text-decoration-line" | "text-transform" | "font-size-adjust" | "float" => value == "none",
+                "font-kerning" | "font-optical-sizing" | "text-rendering" | "text-decoration-skip-ink" | "text-decoration-thickness" => value == "auto",
                 "text-decoration-style" => value == "solid",
-                "text-decoration-thickness" => value == "auto",
-                "-webkit-text-stroke-width" => matches!(value, "0px" | "0"),
-                "text-indent" => matches!(value, "0px" | "0"),
+                "font-stretch" => matches!(value, "normal" | "100%"),
                 "text-align" => matches!(value, "start" | "left"),
-                "float" => value == "none",
                 "display" => value == "inline",
                 "orphans" | "widows" => value == "2",
-                // A full browser snapshot includes inherited theme/font properties.
-                "color" | "background-color" | "font-family" | "font-size" | "line-height"
-                | "white-space" | "text-decoration-color" | "-webkit-text-stroke-color" => true,
+                "color" | "background-color" | "font-family" | "font-size" | "line-height" | "white-space"
+                | "text-decoration-color" | "-webkit-text-stroke-color" => true,
                 _ => false,
             }
         })
-}
-
-pub fn is_redundant_plain_html(html: &str, plain: &str) -> bool {
-    let clean = html
-        .replace("<!--StartFragment-->", "")
-        .replace("<!--EndFragment-->", "");
-    let mut fragment = clean.trim();
-    for _ in 0..16 {
-        let Some(caps) = PLAIN_WRAPPER_RE.captures(fragment) else {
-            break;
-        };
-        if !caps[1].eq_ignore_ascii_case(&caps[4])
-            || caps
-                .get(2)
-                .is_some_and(|style| !is_browser_plain_style(style.as_str()))
-        {
-            return false;
-        }
-        // Borrow the captured slice from the original input, not from the capture object.
-        fragment = caps.get(3).expect("wrapper inner text").as_str().trim();
-    }
-    if fragment.contains('<') || fragment.contains('>') {
-        return false;
-    }
-    // Decode only common escaped text. Unknown entities fail closed on comparison.
-    let decoded = fragment
-        .replace("&nbsp;", "\u{a0}")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&");
-    decoded.trim() == plain.trim()
 }
 
 /// 把任意字符串规范化为可信的 CSS 颜色串：trim 后必须命中颜色 / 渐变规则
@@ -222,6 +198,26 @@ fn is_existing_absolute_path(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_html_capture_is_conservative() {
+        for (html, plain, discard) in [
+            ("<span>普通文字</span>", "普通文字", true),
+            ("<html><body><!--StartFragment--><div>普通文字</div><!--EndFragment--></body></html>", "普通文字", true),
+            (r#"<span style="color: rgb(220, 220, 220); font-family: Arial; font-size: 14px; font-weight: 400; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; white-space: normal;">普通文字</span>"#, "普通文字", true),
+            ("<span>https://example.com?x=1&amp;y=2</span>", "https://example.com?x=1&y=2", true),
+            ("<b>文字</b>", "文字", false),
+            ("<a href=\"https://example.com\">文字</a>", "文字", false),
+            (r#"<span style="font-weight: 700; font-variant-ligatures: normal; font-variant-caps: normal; white-space: normal;">文字</span>"#, "文字", false),
+            ("<table><tr><td>文字</td></tr></table>", "文字", false),
+            ("<span>文</span><span>字</span>", "文字", false),
+            ("<p>different text</p>", "文字", false),
+            ("<span>文字</div>", "文字", false),
+        ] {
+            assert_eq!(retain_html(Some(html.to_owned()), plain, true).is_none(), discard, "{html}");
+            assert_eq!(retain_html(Some(html.to_owned()), plain, false).as_deref(), Some(html));
+        }
+    }
 
     #[test]
     fn detects_url() {
