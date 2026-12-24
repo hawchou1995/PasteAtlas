@@ -30,6 +30,8 @@ base commit 2233b08, same locked dependencies (bytes, not runtime timings):
 | Preview incl. dependencies | 1,746,135 | 1,003,496 | 42.5% |
 | Preference incl. dependencies | 1,746,135 | 1,543,553 | 11.6% |
 
+After integrating the 0.2.0 history repair and regex settings UI, the same local production build and gate passed: entry 737,640 bytes (−57.8% vs the base), Clipboard static closure 1,258,053 bytes (−28.0%; gzip −25.4%), ContextMenu 770,736 bytes (−55.9%), and Preview 1,007,847 bytes (−42.3%). These figures include the new features and still do not represent native startup latency. Duplicate captures now retrieve only the existing item ID and skip rule matching and group lookup entirely.
+
 CSS is unchanged in size (about 135.6 kB); total installed JS size is not
 the target of code splitting. Additional chunks can trade startup parsing
 work for first-load overhead. Measure actual native hotkey latency before

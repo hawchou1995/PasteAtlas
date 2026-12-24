@@ -25,14 +25,15 @@
     "tsc": "tsc --noEmit",
     "dev:vite": "vite",
     "build:icon": "tsx scripts/buildIcon.ts",
-    "build:vite": "vite build",
+    "build:vite": "vite build --manifest",
     "preview": "vite preview",
     "tauri": "tauri",
     "lint": "biome check",
     "format": "biome check --write",
     "prepare": "simple-git-hooks",
     "preinstall": "npx only-allow pnpm",
-    "test:theme": "tsx scripts/check-theme.ts"
+    "test:theme": "tsx scripts/check-theme.ts",
+    "test:routes": "node scripts/check-route-bundles.mjs dist"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",

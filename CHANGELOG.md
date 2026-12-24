@@ -1,5 +1,13 @@
 # Changelog
 
+## PasteAtlas 0.2.0 (2026-12-24)
+
+- Local ordered regex category rules, safe preview and disabled-rule validation.
+- Redundant HTML classification and opt-in, reversible repair of existing history.
+- Lazy window routes, shared async lifecycle timers, and deduplication before regex matching.
+- Version synchronization and a route bundle regression gate.
+
+
 ## [1.1.0](https://github.com/EcoPasteHub/EcoPaste/compare/v1.0.0...v1.1.0) (2026-07-22)
 
 ### ✨ Features
