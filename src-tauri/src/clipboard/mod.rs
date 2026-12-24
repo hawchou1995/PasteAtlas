@@ -20,6 +20,7 @@ pub use apps_registry::{
     add_app_from_path, delete_unreferenced_apps, refresh_running_apps, AppsRegistry,
 };
 pub use detect::sanitize_css_color;
+pub(crate) use detect::{detect_text_sub_kind, redundant_html};
 pub use file_icon_store::FileIconStore;
 pub use guard::WritebackGuard;
 pub use icon::{get_icon_cache_key, icon_png, DIR_CACHE_KEY};

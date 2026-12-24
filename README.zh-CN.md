@@ -12,6 +12,13 @@ PasteAtlas is an **independent Apache-2.0 fork of EcoPaste v1.1.0**. The first v
 |---|---|
 | ![PasteAtlas light theme](docs/screenshots/light.png) | ![PasteAtlas dark theme](docs/screenshots/dark.png) |
 
+## 0.2.0
+
+- 设置 → 自定义分组 → 正则分类规则：本地有序自动分类、启停、优先级、样本预览；新建非敏感文本生效，已有手动分类不覆盖。
+- 设置 → 本地数据 → 修复旧版 HTML 误分类：先检查、再确认，可撤销；保留原始 HTML 和记录元数据，不自动更改历史。
+- 普通文本重复 HTML 包装的识别修复；窗口路由按需加载，生命周期计时复用异步运行时，重复内容先去重再匹配规则。
+- 启动时延和后台资源占用需实机测量；[性能复测方法](docs/performance.md)。CI 安装包不等于正式签名发布。
+
 ## 0.1.0 初版
 
 - 沿用上游的多格式系统剪贴板历史、搜索、分组、收藏、置顶、备注、快捷键与原生预览。
@@ -29,11 +36,12 @@ Prerequisites: Windows 10/11 or macOS with native build tools, Rust toolchain fr
     pnpm install --frozen-lockfile --ignore-scripts
     pnpm tsc
     pnpm build
+    pnpm test:routes
     cargo test --locked --manifest-path src-tauri/Cargo.toml
     pnpm tauri dev
     pnpm tauri build
 
-The Windows CI workflow builds an unsigned NSIS installer if successfully completed. macOS and Windows actual desktop acceptance remain separate from CI. Linux is not claimed as supported in 0.1.0.
+The Windows CI workflow builds an unsigned NSIS installer if successfully completed. macOS and Windows actual desktop acceptance remain separate from CI. Linux is not claimed as supported.
 
 ## Architecture
 

@@ -7,13 +7,14 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use anyhow::Context;
 use tauri::AppHandle;
 
 use crate::core::{AppError, Result};
 
+use super::category_rules::CompiledRules;
 use super::model::{
     Language, Settings, WINDOW_OPEN_GROUP_PREFIX, WINDOW_OPEN_SELECTION_ALL,
     WINDOW_OPEN_SELECTION_PRESERVE,
@@ -23,7 +24,26 @@ const FILENAME: &str = "settings.json";
 
 pub struct SettingsStore {
     path: RwLock<PathBuf>,
-    current: RwLock<Settings>,
+    current: RwLock<SettingsSnapshot>,
+}
+
+struct SettingsSnapshot {
+    settings: Settings,
+    rules: Arc<CompiledRules>,
+}
+
+impl SettingsSnapshot {
+    fn loaded(settings: Settings) -> Self {
+        let rules = CompiledRules::compile(&settings.clipboard.category_rules).unwrap_or_else(|_| {
+            // Keep unrelated preferences if a manually edited file contains invalid rules.
+            log::warn!("invalid category rules in settings; automatic categorization disabled");
+            CompiledRules::default()
+        });
+        Self {
+            settings,
+            rules: Arc::new(rules),
+        }
+    }
 }
 
 impl SettingsStore {
@@ -48,12 +68,24 @@ impl SettingsStore {
 
         Ok(Self {
             path: RwLock::new(path),
-            current: RwLock::new(current),
+            current: RwLock::new(SettingsSnapshot::loaded(current)),
         })
     }
 
     pub fn snapshot(&self) -> Settings {
-        self.current.read().expect("settings poisoned").clone()
+        self.current
+            .read()
+            .expect("settings poisoned")
+            .settings
+            .clone()
+    }
+
+    pub fn category_rules(&self) -> Arc<CompiledRules> {
+        self.current
+            .read()
+            .expect("settings poisoned")
+            .rules
+            .clone()
     }
 
     /// 恢复默认设置并落盘，返回新的完整快照。
@@ -62,7 +94,7 @@ impl SettingsStore {
 
         let path = self.path();
         write_atomic(&path, &next)?;
-        *self.current.write().expect("settings poisoned") = next.clone();
+        *self.current.write().expect("settings poisoned") = SettingsSnapshot::loaded(next.clone());
         Ok(next)
     }
 
@@ -77,7 +109,7 @@ impl SettingsStore {
 
         let mut guard = self.current.write().expect("settings poisoned");
 
-        let mut merged = serde_json::to_value(&*guard)
+        let mut merged = serde_json::to_value(&guard.settings)
             .context("failed to serialize current settings for merge")?;
         deep_merge(&mut merged, patch);
 
@@ -85,10 +117,18 @@ impl SettingsStore {
             .map_err(|err| AppError::Other(anyhow::anyhow!("invalid settings patch: {err}")))?;
 
         validate_settings(&next)?;
+        let compiled = if next.clipboard.category_rules != guard.settings.clipboard.category_rules {
+            Some(CompiledRules::compile(&next.clipboard.category_rules)?)
+        } else {
+            None
+        };
 
         let path = self.path();
         write_atomic(&path, &next)?;
-        *guard = next.clone();
+        if let Some(rules) = compiled {
+            guard.rules = Arc::new(rules);
+        }
+        guard.settings = next.clone();
         Ok(next)
     }
 
@@ -100,10 +140,14 @@ impl SettingsStore {
             .map_err(|err| AppError::Other(anyhow::anyhow!("invalid settings file: {err}")))?;
 
         validate_settings(&next)?;
+        let rules = Arc::new(CompiledRules::compile(&next.clipboard.category_rules)?);
 
         let path = self.path();
         write_atomic(&path, &next)?;
-        *self.current.write().expect("settings poisoned") = next.clone();
+        *self.current.write().expect("settings poisoned") = SettingsSnapshot {
+            settings: next.clone(),
+            rules,
+        };
         Ok(next)
     }
 
@@ -122,7 +166,7 @@ impl SettingsStore {
         };
 
         *self.path.write().expect("settings path poisoned") = path;
-        *self.current.write().expect("settings poisoned") = current.clone();
+        *self.current.write().expect("settings poisoned") = SettingsSnapshot::loaded(current.clone());
         Ok(current)
     }
 
@@ -256,6 +300,35 @@ fn deep_merge(base: &mut serde_json::Value, patch: serde_json::Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn category_rules_persist_and_compile_only_when_rules_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let settings: Settings = serde_json::from_str(r#"{"clipboard": {}}"#).unwrap();
+        assert!(settings.clipboard.category_rules.is_empty());
+        let store = SettingsStore {
+            path: RwLock::new(path.clone()),
+            current: RwLock::new(SettingsSnapshot::loaded(settings)),
+        };
+        let initial_rules = store.category_rules();
+        let rule = serde_json::json!({
+            "name": "Parts", "groupId": "g", "pattern": "^PA-", "enabled": true,
+        });
+        store.update(serde_json::json!({"clipboard": {"categoryRules": [rule]}})).unwrap();
+        let next_rules = store.category_rules();
+        assert!(!Arc::ptr_eq(&initial_rules, &next_rules));
+        assert_eq!(next_rules.first_match("PA-123").unwrap(), Some(0));
+        store.update(serde_json::json!({"clipboard": {"history": {"maxCount": 50}}})).unwrap();
+        assert!(Arc::ptr_eq(&next_rules, &store.category_rules()));
+        let saved = fs::read_to_string(&path).unwrap();
+        let invalid = serde_json::json!({
+            "name": "Parts", "groupId": "g", "pattern": "(", "enabled": true,
+        });
+        assert!(store.update(serde_json::json!({"clipboard": {"categoryRules": [invalid]}})).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+        assert!(Arc::ptr_eq(&next_rules, &store.category_rules()));
+    }
 
     #[test]
     fn deep_merge_overrides_leaves_and_recurses_objects() {

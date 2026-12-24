@@ -1,6 +1,6 @@
 [package]
 name = "PasteAtlas"
-version = "0.1.0"
+version = "0.2.0"
 description = "PasteAtlas: local-first clipboard workbench"
 authors = ["ayangweb (upstream)", "HawChow"]
 license = "Apache-2.0"

@@ -27,7 +27,7 @@ use super::sound;
 use super::source::{self, FrontmostApp};
 use super::storage::ImageStore;
 use crate::db::apps::upsert_app;
-use crate::db::items::{upsert_item, UpsertResult};
+use crate::db::items::{upsert_item, upsert_item_with_groups, UpsertResult};
 use crate::db::models::{ClipboardApp, ClipboardItem};
 use crate::settings::SettingsStore;
 
@@ -140,7 +140,13 @@ pub async fn persist_and_notify(
             }
         }
     }
-    let result = upsert_item(pool, &item_to_write).await?;
+    // The repository deduplicates first, then lazily evaluates rules for new records.
+    let rules = app.try_state::<SettingsStore>().map(|store| store.category_rules());
+    let result = if let Some(rules) = &rules {
+        upsert_item_with_groups(pool, &item_to_write, rules.matching_groups(item)).await?
+    } else {
+        upsert_item(pool, &item_to_write).await?
+    };
     sound::maybe_play_copy(app);
     if let Err(err) = app.emit(
         CLIPBOARD_UPDATED_EVENT,
@@ -357,6 +363,38 @@ mod tests {
     use crate::db::test_support::memory_pool;
 
     const ZERO_DELAY_RETRIES: [Duration; 3] = [Duration::ZERO; 3];
+
+    #[tokio::test]
+    async fn category_lookup_skips_deleted_group_and_dedup_preserves_manual_assignment() {
+        use crate::db::groups::insert_group;
+        use crate::db::models::ClipboardGroup;
+        let pool = memory_pool().await;
+        let now = Utc::now();
+        for id in ["manual", "auto"] {
+            insert_group(&pool, &ClipboardGroup {
+                id: id.into(), name: id.into(), icon: "i-lets-icons:folder".into(),
+                is_hidden: false, sort_order: 0, created_at: now, updated_at: now,
+            }).await.unwrap();
+        }
+        let temp = std::env::temp_dir().join(format!("pasteatlas-category-test-{}", uuid::Uuid::new_v4()));
+        let store = ImageStore::for_test(temp);
+        let payload = crate::clipboard::ClipboardPayload::Text(crate::clipboard::TextPayload {
+            text: "PA-123".into(), html: None, rtf: None,
+        });
+        let mut item = build_item(&store, &payload).unwrap().unwrap();
+        upsert_item_with_groups(&pool, &item, ["deleted", "auto", "manual"].into_iter()).await.unwrap();
+        let original_id = item.id.clone();
+        let stored = find_item_by_id(&pool, &original_id).await.unwrap().unwrap();
+        assert_eq!(stored.group_id.as_deref(), Some("auto"));
+        // Explicitly move the existing record; a repeated capture must not evaluate rules.
+        sqlx::query("UPDATE clipboard_items SET group_id='manual' WHERE id=?")
+            .bind(&original_id).execute(&pool).await.unwrap();
+        item.id = uuid::Uuid::new_v4().to_string();
+        let never_matches = std::iter::once_with(|| -> &'static str { panic!("duplicate evaluated category rules") });
+        assert!(upsert_item_with_groups(&pool, &item, never_matches).await.unwrap().deduplicated);
+        let stored = find_item_by_id(&pool, &original_id).await.unwrap().unwrap();
+        assert_eq!(stored.group_id.as_deref(), Some("manual"));
+    }
 
     #[test]
     fn clipboard_read_retry_returns_immediate_success() {
