@@ -15,7 +15,6 @@ pub use descriptor::{descriptor_for, descriptors, RetainPolicy};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
@@ -477,22 +476,42 @@ pub fn rebuild_fn(label: &str) -> Option<fn(&AppHandle) -> crate::core::Result<(
     descriptor_for(label).and_then(|descriptor| descriptor.build)
 }
 
-/// 启动一次性剪贴板窗口 dormant 计时器。捕获进入隐藏态时的 `generation`，到点回主线程校验。
-fn schedule_clipboard_dormant(app: &AppHandle, label: &str, generation: u64) {
+/// Share the Tauri async timer driver rather than spawning one sleeping
+/// native thread for every hide or destroy retry. Generation and phase
+/// validation remain on the main thread after the original deadline.
+fn schedule_generation_check(
+    app: &AppHandle,
+    label: &str,
+    generation: u64,
+    delay: Duration,
+    check: fn(&AppHandle, &str, u64),
+) {
     let app = app.clone();
     let label = label.to_owned();
+    let deadline = tokio::time::Instant::now() + delay;
 
-    thread::spawn(move || {
-        thread::sleep(Duration::from_secs(CLIPBOARD_DORMANT_SECS));
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep_until(deadline).await;
 
         let main_app = app.clone();
         let main_label = label.clone();
         if let Err(err) = app.run_on_main_thread(move || {
-            try_enter_dormant(&main_app, &main_label, generation);
+            check(&main_app, &main_label, generation);
         }) {
-            log::warn!("main dormant main-thread dispatch failed for {label}: {err}");
+            log::warn!("window lifecycle timer main-thread dispatch failed for {label}: {err}");
         }
     });
+}
+
+/// 启动一次性剪贴板窗口 dormant 计时器。捕获隐藏态代次，在主线程复核。
+fn schedule_clipboard_dormant(app: &AppHandle, label: &str, generation: u64) {
+    schedule_generation_check(
+        app,
+        label,
+        generation,
+        Duration::from_secs(CLIPBOARD_DORMANT_SECS),
+        try_enter_dormant,
+    );
 }
 
 /// 计时器到点的 dormant 判定：剪贴板窗口仍隐藏且代次未变才进入 dormant。
@@ -517,23 +536,15 @@ fn try_enter_dormant(app: &AppHandle, label: &str, generation: u64) {
     manager.transition(app, label, LifecyclePhase::Dormant, "idle-dormant");
 }
 
-/// 启动一次性空闲销毁计时器。捕获进入隐藏态时的 `generation`，到点回主线程校验后销毁。
-/// 用独立线程 + `thread::sleep`（与 `preview.rs` 同模式），不依赖 async runtime。
+/// 启动空闲销毁计时器，在主线程复核隐藏态代次后销毁。
 fn schedule_idle_destroy(app: &AppHandle, label: &str, generation: u64, timeout_secs: u64) {
-    let app = app.clone();
-    let label = label.to_owned();
-
-    thread::spawn(move || {
-        thread::sleep(Duration::from_secs(timeout_secs));
-
-        let main_app = app.clone();
-        let main_label = label.clone();
-        if let Err(err) = app.run_on_main_thread(move || {
-            try_destroy_idle(&main_app, &main_label, generation);
-        }) {
-            log::warn!("idle destroy main-thread dispatch failed for {label}: {err}");
-        }
-    });
+    schedule_generation_check(
+        app,
+        label,
+        generation,
+        Duration::from_secs(timeout_secs),
+        try_destroy_idle,
+    );
 }
 
 /// 计时器到点的销毁判定（主线程）：代次未变且仍处于 HiddenWarm 才进入 DestroyPending，
@@ -592,20 +603,13 @@ fn emit_before_destroy(app: &AppHandle, label: &str, generation: u64) {
 
 /// 销毁前宽限到期后回主线程完成最终校验与释放。
 fn schedule_destroy_after_deadline(app: &AppHandle, label: &str, generation: u64) {
-    let app = app.clone();
-    let label = label.to_owned();
-
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(BEFORE_DESTROY_DEADLINE_MS));
-
-        let main_app = app.clone();
-        let main_label = label.clone();
-        if let Err(err) = app.run_on_main_thread(move || {
-            finish_destroy_idle(&main_app, &main_label, generation);
-        }) {
-            log::warn!("finish destroy main-thread dispatch failed for {label}: {err}");
-        }
-    });
+    schedule_generation_check(
+        app,
+        label,
+        generation,
+        Duration::from_millis(BEFORE_DESTROY_DEADLINE_MS),
+        finish_destroy_idle,
+    );
 }
 
 /// 最终销毁判定：仍处于 DestroyPending、代次未变且没有 dirty / keepalive 才释放 WebView。
