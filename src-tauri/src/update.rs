@@ -295,8 +295,7 @@ pub fn install(app: &AppHandle, version: String) -> Result<()> {
     state.install_downloaded(&version)?;
     // The updater exits on Windows; on macOS restart explicitly after successful installation.
     #[cfg(target_os = "macos")]
-    app.restart();
-    #[cfg(not(target_os = "macos"))]
+    app.request_restart();
     Ok(())
 }
 
@@ -349,7 +348,10 @@ pub fn schedule_auto_check(app: &AppHandle) {
 
 async fn run_auto_check(app: &AppHandle) {
     match check(app, CheckMode::Auto).await {
-        Ok(status) if status.update.is_some() => {
+        Ok(status)
+            if status.update.is_some()
+                && app.state::<SettingsStore>().snapshot().update.auto_check =>
+        {
             if let Err(err) = crate::window::show_window(app, crate::window::UPDATE_WINDOW_LABEL) {
                 log::warn!("show update window after automatic check failed: {err}");
             }
