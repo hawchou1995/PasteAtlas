@@ -1,12 +1,16 @@
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::core::{AppError, Result};
-use crate::update::{self, AppUpdateStatus, UpdateMetadata};
+use crate::update::{self, AppUpdateStatus, UpdateMetadata, UpdateState};
 use crate::window;
 
 #[tauri::command]
-pub async fn get_update_status(app: AppHandle) -> AppUpdateStatus {
-    update::status(&app).await
+pub async fn get_update_status(app: AppHandle, webview: WebviewWindow) -> AppUpdateStatus {
+    let mut status = update::status(&app).await;
+    if webview.label() == window::UPDATE_WINDOW_LABEL {
+        status.manual_check_requested = app.state::<UpdateState>().take_manual_check_request();
+    }
+    status
 }
 
 #[tauri::command]
@@ -43,6 +47,7 @@ pub async fn skip_update_version(
 
 #[tauri::command]
 pub async fn open_update_window(app: AppHandle) -> Result<()> {
+    app.state::<UpdateState>().request_manual_check();
     window::show_window(&app, window::UPDATE_WINDOW_LABEL)
 }
 

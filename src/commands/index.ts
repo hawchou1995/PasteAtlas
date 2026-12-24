@@ -251,6 +251,7 @@ export interface UpdateMetadata {
 
 export interface AppUpdateStatus {
   configured: boolean;
+  manualCheckRequested: boolean;
   currentVersion: string;
   update: UpdateMetadata | null;
 }

@@ -19,6 +19,7 @@ import { TAURI_EVENT } from "@/constants/events";
 import { WINDOW_LABEL } from "@/constants/windows";
 import { useTauriListen } from "@/hooks/useTauriListen";
 import { log } from "@/utils/log";
+import { resolveUpdateStatus } from "./updateCheck";
 
 type UpdateViewState =
   | "idle"
@@ -94,10 +95,11 @@ const Update: FC = () => {
 
     try {
       const cached = await getUpdateStatus();
-      const status =
-        !cached.configured || (readPending && cached.update)
-          ? cached
-          : await checkForUpdates();
+      const status = await resolveUpdateStatus(
+        cached,
+        readPending,
+        checkForUpdates,
+      );
       setCurrentVersion(status.currentVersion);
       setUpdate(status.update);
       setUpdateState(
@@ -246,6 +248,16 @@ const Update: FC = () => {
                     ? "update:actions.releaseNotes"
                     : "update:actions.releases",
                 )}
+              </Button>
+            ) : null}
+
+            {showReleaseNotesLink ? (
+              <Button
+                className="mt-1 ml-3 h-auto p-0 text-sm"
+                onClick={() => void checkUpdates()}
+                type="link"
+              >
+                {t("update:actions.checkAgain")}
               </Button>
             ) : null}
 

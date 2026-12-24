@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.2] - Candidate
+
+- Manual update checks always refresh the signed release feed instead of displaying stale cached releases.
+
 ## [0.3.1] - Candidate
 
 - Unify the About page update entry, schedule, status and last check time.

@@ -25,6 +25,7 @@ const AUTO_CHECK_FAILURE_RETRY_SECONDS: u64 = 60 * 60;
 pub struct UpdateState {
     current: Mutex<Option<PendingUpdate>>,
     busy: AtomicBool,
+    manual_check_requested: AtomicBool,
 }
 
 struct PendingUpdate {
@@ -38,6 +39,7 @@ struct PendingUpdate {
 pub struct AppUpdateStatus {
     pub current_version: String,
     pub configured: bool,
+    pub manual_check_requested: bool,
     pub update: Option<UpdateMetadata>,
 }
 
@@ -72,7 +74,16 @@ impl UpdateState {
         Self {
             current: Mutex::new(None),
             busy: AtomicBool::new(false),
+            manual_check_requested: AtomicBool::new(false),
         }
+    }
+
+    pub fn request_manual_check(&self) {
+        self.manual_check_requested.store(true, Ordering::Release);
+    }
+
+    pub fn take_manual_check_request(&self) -> bool {
+        self.manual_check_requested.swap(false, Ordering::AcqRel)
     }
 
     fn snapshot(&self, current_version: String) -> AppUpdateStatus {
@@ -87,6 +98,7 @@ impl UpdateState {
         AppUpdateStatus {
             current_version,
             configured: public_key().is_some(),
+            manual_check_requested: false,
             update,
         }
     }
@@ -552,6 +564,16 @@ mod tests {
         ] {
             assert!(!is_release_download(&Url::parse(invalid).unwrap(), "0.3.0"));
         }
+    }
+
+    #[test]
+    fn manual_check_intent_is_consumed_once_and_survives_read_only_status() {
+        let state = UpdateState::new();
+        assert!(!state.take_manual_check_request());
+        state.request_manual_check();
+        assert!(!state.snapshot("0.3.2".to_string()).manual_check_requested);
+        assert!(state.take_manual_check_request());
+        assert!(!state.take_manual_check_request());
     }
 
     #[test]
