@@ -181,17 +181,17 @@ const Header: FC = () => {
   return (
     <div data-tauri-drag-region>
       <div
-        className="haw-masthead flex items-center justify-between px-3"
+        className="atlas-masthead flex items-center justify-between px-3"
         data-tauri-drag-region
       >
         <div className="flex min-w-0 items-center gap-2" data-tauri-drag-region>
           <img
             alt={t("header.logoAlt")}
-            className="haw-brand-icon"
+            className="atlas-brand-icon"
             src="/logo.png"
           />
-          <span className="haw-wordmark" data-tauri-drag-region>
-            HawClip
+          <span className="atlas-wordmark" data-tauri-drag-region>
+            PasteAtlas
           </span>
         </div>
         <div className="flex items-center gap-1">
@@ -229,7 +229,7 @@ const Header: FC = () => {
           </Dropdown>
         </div>
       </div>
-      <div className="haw-search-row">
+      <div className="atlas-search-row">
         <SearchInput
           allowClear
           blurToken={searchBlurToken}

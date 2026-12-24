@@ -1,11 +1,11 @@
 [package]
-name = "HawClip"
+name = "PasteAtlas"
 version = "0.1.0"
-description = "HawClip: local-first clipboard workbench"
+description = "PasteAtlas: local-first clipboard workbench"
 authors = ["ayangweb (upstream)", "HawChow"]
 license = "Apache-2.0"
-homepage = "https://github.com/hawchou1995/HawClip"
-repository = "https://github.com/hawchou1995/HawClip"
+homepage = "https://github.com/hawchou1995/PasteAtlas"
+repository = "https://github.com/hawchou1995/PasteAtlas"
 readme = "../README.md"
 publish = false
 edition = "2021"

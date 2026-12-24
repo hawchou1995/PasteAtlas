@@ -13,7 +13,7 @@ html {
     }
 
     :focus-visible {
-      outline: 2px solid var(--haw-primary, #735800);
+      outline: 2px solid var(--atlas-primary, #735800);
       outline-offset: 2px;
     }
   }
@@ -25,39 +25,39 @@ html {
   --os-handle-bg-active: var(--ant-color-text-secondary);
 }
 
-/* HawClip: compact, quiet industrial workstation. No game art or proprietary fonts. */
-.haw-shell {
-  background: var(--haw-base, #f0efea);
-  border: 1px solid var(--haw-border, #c7c9bf);
-  color: var(--haw-text, #202522);
+/* PasteAtlas: compact, quiet industrial workstation. No game art or proprietary fonts. */
+.atlas-shell {
+  background: var(--atlas-base, #f0efea);
+  border: 1px solid var(--atlas-border, #c7c9bf);
+  color: var(--atlas-text, #202522);
 }
-.haw-masthead {
+.atlas-masthead {
   min-height: 54px;
-  border-bottom: 1px solid var(--haw-line, #dadbd2);
-  background: var(--haw-surface, #faf9f4);
+  border-bottom: 1px solid var(--atlas-line, #dadbd2);
+  background: var(--atlas-surface, #faf9f4);
 }
-.haw-wordmark { font-size: 16px; font-weight: 750; letter-spacing: -0.025em; white-space: nowrap; }
-.haw-brand-icon { width: 28px; height: 28px; }
-.haw-search-row { padding: 10px 12px 4px; }
-.haw-search-row .ant-input-affix-wrapper { border-radius: 2px; min-height: 32px; }
-.haw-card {
-  background: var(--haw-surface, #faf9f4);
-  border-color: var(--haw-line, #dadbd2);
+.atlas-wordmark { font-size: 16px; font-weight: 750; letter-spacing: -0.025em; white-space: nowrap; }
+.atlas-brand-icon { width: 28px; height: 28px; }
+.atlas-search-row { padding: 10px 12px 4px; }
+.atlas-search-row .ant-input-affix-wrapper { border-radius: 2px; min-height: 32px; }
+.atlas-card {
+  background: var(--atlas-surface, #faf9f4);
+  border-color: var(--atlas-line, #dadbd2);
   border-radius: 2px;
 }
-.haw-card[aria-selected="true"] {
-  background: var(--haw-selected, #fff3c1);
-  border-color: var(--haw-primary, #735800);
+.atlas-card[aria-selected="true"] {
+  background: var(--atlas-selected, #fff3c1);
+  border-color: var(--atlas-primary, #735800);
 }
-.haw-footer {
-  border-top: 1px solid var(--haw-line, #dadbd2);
-  background: var(--haw-surface, #faf9f4);
+.atlas-footer {
+  border-top: 1px solid var(--atlas-line, #dadbd2);
+  background: var(--atlas-surface, #faf9f4);
   font-variant-numeric: tabular-nums;
   min-height: 32px;
 }
-.haw-status { color: var(--haw-muted, #565e58); font-size: 11px; }
-.haw-signal { display: inline-block; width: 8px; height: 8px; background: var(--haw-signal, #e8c746); border: 1px solid var(--haw-primary, #735800); }
-::selection { background: var(--haw-selected, #fff3c1); color: var(--haw-text, #202522); }
+.atlas-status { color: var(--atlas-muted, #565e58); font-size: 11px; }
+.atlas-signal { display: inline-block; width: 8px; height: 8px; background: var(--atlas-signal, #e8c746); border: 1px solid var(--atlas-primary, #735800); }
+::selection { background: var(--atlas-selected, #fff3c1); color: var(--atlas-text, #202522); }
 @media (prefers-reduced-motion: reduce) {
-  .haw-shell *, .haw-shell *::before, .haw-shell *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .atlas-shell *, .atlas-shell *::before, .atlas-shell *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "HawClip"
+name = "PasteAtlas"
 version = "0.1.0"
 dependencies = [
  "anyhow",

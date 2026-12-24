@@ -27,4 +27,4 @@ for (const [name, p] of Object.entries(industrialPalettes)) {
     assert(c >= 4.5, "WCAG AA contrast: " + name + " " + fg + " " + bg);
   }
 }
-console.log("HawClip theme contrast OK");
+console.log("PasteAtlas theme contrast OK");

@@ -26,7 +26,7 @@
         "minHeight": 600,
         "minWidth": 360,
         "skipTaskbar": true,
-        "title": "HawClip",
+        "title": "PasteAtlas",
         "transparent": true,
         "url": "index.html/#/",
         "visible": false,
@@ -46,18 +46,18 @@
     "createUpdaterArtifacts": false,
     "fileAssociations": [
       {
-        "description": "HawClip history backup",
+        "description": "PasteAtlas history backup",
         "exportedType": {
           "conformsTo": [
             "public.data"
           ],
-          "identifier": "com.hawchou.hawclip.backup"
+          "identifier": "app.pasteatlas.desktop.backup"
         },
         "ext": [
-          "hawclipbak"
+          "pasteatlasbak"
         ],
-        "mimeType": "application/vnd.hawclip.backup",
-        "name": "HawClip Backup",
+        "mimeType": "application/vnd.pasteatlas.backup",
+        "name": "PasteAtlas Backup",
         "role": "Editor"
       }
     ],
@@ -73,15 +73,15 @@
     "resources": [
       "assets/tray.ico"
     ],
-    "shortDescription": "HawClip",
+    "shortDescription": "PasteAtlas",
     "targets": [
       "nsis",
       "dmg",
       "app"
     ]
   },
-  "identifier": "com.hawchou.hawclip",
+  "identifier": "app.pasteatlas.desktop",
   "plugins": {},
-  "productName": "HawClip",
+  "productName": "PasteAtlas",
   "version": "../package.json"
 }

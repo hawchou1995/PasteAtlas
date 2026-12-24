@@ -1,6 +1,6 @@
 //! EcoPaste 历史备份包导出与接收壳识别。
 //!
-//! `.hawclipbak` 有两种格式：明文模式是标准 ZIP；加密模式是 EcoPaste 自有容器。
+//! `.pasteatlasbak` 有两种格式：明文模式是标准 ZIP；加密模式是 EcoPaste 自有容器。
 
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, Write};
@@ -27,7 +27,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::core::{AppError, Result};
 
-pub const BACKUP_EXTENSION: &str = "hawclipbak";
+pub const BACKUP_EXTENSION: &str = "pasteatlasbak";
 pub const BACKUP_RECEIVED_EVENT: &str = "backup://received";
 
 const MAGIC: &[u8; 12] = b"ECOPASTEBAK1";
@@ -214,7 +214,7 @@ struct BackupSourcePaths {
     settings_path: PathBuf,
 }
 
-/// 导出当前环境历史数据库、资源文件和设置为 `.hawclipbak` 备份包。
+/// 导出当前环境历史数据库、资源文件和设置为 `.pasteatlasbak` 备份包。
 pub async fn export_history_backup(
     app: &AppHandle,
     pool: &SqlitePool,
@@ -248,7 +248,7 @@ pub async fn export_history_backup(
     })
 }
 
-/// 从 `.hawclipbak` 导入历史和设置；合并写入当前库，覆盖热替换当前数据。
+/// 从 `.pasteatlasbak` 导入历史和设置；合并写入当前库，覆盖热替换当前数据。
 pub async fn import_history_backup(
     app: &AppHandle,
     db: &crate::db::DatabaseState,
@@ -272,7 +272,7 @@ pub async fn import_history_backup(
     }
 }
 
-/// 识别 `.hawclipbak` 文件头并返回容器模式；不解密、不导入。
+/// 识别 `.pasteatlasbak` 文件头并返回容器模式；不解密、不导入。
 pub fn inspect_backup_file(path: &Path) -> Result<BackupContainerMode> {
     ensure_backup_extension(path)?;
 
@@ -385,7 +385,7 @@ pub fn mark_app_ready(app: &AppHandle) {
     }
 }
 
-/// 从进程参数中查找 `.hawclipbak` 路径，供 Windows 文件关联和第二实例回调使用。
+/// 从进程参数中查找 `.pasteatlasbak` 路径，供 Windows 文件关联和第二实例回调使用。
 pub fn backup_path_from_args(args: &[String]) -> Option<PathBuf> {
     args.iter()
         .map(PathBuf::from)
@@ -1459,14 +1459,14 @@ mod tests {
 
     #[test]
     fn backup_extension_validation_accepts_expected_suffix() {
-        let path = normalize_backup_path(PathBuf::from("demo.hawclipbak")).unwrap();
-        assert_eq!(path, PathBuf::from("demo.hawclipbak"));
+        let path = normalize_backup_path(PathBuf::from("demo.pasteatlasbak")).unwrap();
+        assert_eq!(path, PathBuf::from("demo.pasteatlasbak"));
     }
 
     #[test]
     fn backup_extension_validation_appends_missing_suffix() {
         let path = normalize_backup_path(PathBuf::from("demo")).unwrap();
-        assert_eq!(path, PathBuf::from("demo.hawclipbak"));
+        assert_eq!(path, PathBuf::from("demo.pasteatlasbak"));
     }
 
     #[test]
@@ -1526,7 +1526,7 @@ mod tests {
         fs::write(resources.join("clipboard-images/origin/demo.png"), b"image").unwrap();
 
         let payload = root.join("payload.zip");
-        let target = root.join("backup.hawclipbak");
+        let target = root.join("backup.pasteatlasbak");
         let manifest = BackupManifest {
             format_version: FORMAT_VERSION,
             app_name: "EcoPaste".to_owned(),

@@ -627,7 +627,7 @@ fn legacy_data_candidates_from_defaults(
 }
 
 fn default_legacy_data_candidates() -> Vec<PathBuf> {
-    // HawClip starts with its own independent data. No automatic scanning of EcoPaste.
+    // PasteAtlas starts with its own independent data. No automatic scanning of EcoPaste.
     Vec::new()
 }
 

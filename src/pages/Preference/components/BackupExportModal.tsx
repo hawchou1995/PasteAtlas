@@ -10,7 +10,7 @@ import {
 } from "@/commands";
 import { log } from "@/utils/log";
 
-const BACKUP_EXTENSION = "hawclipbak";
+const BACKUP_EXTENSION = "pasteatlasbak";
 const PLAIN_READ_SECONDS = 3;
 
 interface BackupExportModalProps {
@@ -27,7 +27,7 @@ interface BackupExportForm {
 }
 
 /**
- * 采集备份导出模式和密码，并把保存路径交给 Rust 生成 `.hawclipbak`。
+ * 采集备份导出模式和密码，并把保存路径交给 Rust 生成 `.pasteatlasbak`。
  */
 const BackupExportModal: FC<BackupExportModalProps> = (props) => {
   const { t } = useTranslation(["preferences", "common"]);
@@ -126,7 +126,7 @@ const BackupExportModal: FC<BackupExportModalProps> = (props) => {
     ].join("");
 
     return await save({
-      defaultPath: `HawClip-Backup-${stamp}.${BACKUP_EXTENSION}`,
+      defaultPath: `PasteAtlas-Backup-${stamp}.${BACKUP_EXTENSION}`,
       filters: [
         {
           extensions: [BACKUP_EXTENSION],

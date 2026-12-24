@@ -646,7 +646,7 @@ pub enum UpdateFrequency {
 }
 
 #[cfg(test)]
-mod hawclip_privacy_tests {
+mod pasteatlas_privacy_tests {
     #[test]
     fn sensitive_capture_is_opt_in() {
         let defaults = super::Sensitive::default();

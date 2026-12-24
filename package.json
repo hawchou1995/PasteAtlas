@@ -1,17 +1,17 @@
 {
-  "name": "hawclip",
+  "name": "pasteatlas",
   "private": true,
   "version": "0.1.0",
   "description": "Local-first open-source clipboard workbench for Windows and macOS.",
   "author": "HawChow; derived from EcoPaste by ayangweb",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/hawchou1995/HawClip#readme",
+  "homepage": "https://github.com/hawchou1995/PasteAtlas#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hawchou1995/HawClip.git"
+    "url": "git+https://github.com/hawchou1995/PasteAtlas.git"
   },
   "bugs": {
-    "url": "https://github.com/hawchou1995/HawClip/issues"
+    "url": "https://github.com/hawchou1995/PasteAtlas/issues"
   },
   "type": "module",
   "packageManager": "pnpm@10.33.1",

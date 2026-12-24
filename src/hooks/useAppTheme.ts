@@ -125,7 +125,7 @@ export const useAppTheme = (mode: SettingsTheme): ThemeConfig => {
     for (const [key, value] of Object.entries(
       industrialPalettes[resolvedTheme],
     )) {
-      root.style.setProperty("--haw-" + key, value);
+      root.style.setProperty("--atlas-" + key, value);
     }
   }, [resolvedTheme]);
 

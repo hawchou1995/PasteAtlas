@@ -92,7 +92,7 @@ const ClipboardCard: FC<ClipboardCardProps> = (props) => {
     />
   ) : (
     <img
-      alt="HawClip"
+      alt="PasteAtlas"
       className="pointer-events-none size-4"
       src={isMac ? "/logo-mac.png" : "/logo.png"}
     />
@@ -136,7 +136,7 @@ const ClipboardCard: FC<ClipboardCardProps> = (props) => {
     <div
       aria-selected={isSelected}
       className={cn(
-        "haw-card relative flex flex-col gap-1 overflow-hidden border p-2.5 transition-colors duration-150 ease-out motion-reduce:transition-none",
+        "atlas-card relative flex flex-col gap-1 overflow-hidden border p-2.5 transition-colors duration-150 ease-out motion-reduce:transition-none",
         {
           "border-ant-primary": isSelected,
           "border-ant-primary bg-ant-container": item.isPinned && !isSelected,

@@ -9,7 +9,7 @@ const Clipboard = () => {
 
   return (
     <div
-      className="haw-shell flex size-screen flex-col overflow-hidden"
+      className="atlas-shell flex size-screen flex-col overflow-hidden"
       data-tauri-drag-region
     >
       <Header />
