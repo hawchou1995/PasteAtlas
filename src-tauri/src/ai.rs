@@ -177,6 +177,10 @@ pub async fn complete(text: &str, request: AiRequest) -> std::result::Result<Str
     }
     let (url, loopback) = completion_endpoint(&endpoint)?;
     let directive = instruction(action, &prompt)?;
+    // Reuse the ring provider already used by the signed updater; no extra TLS backend.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
     let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(45))
