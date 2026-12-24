@@ -10,6 +10,7 @@
     "pattern": "Rust 正则表达式（例如 ^PA-[0-9]+$）",
     "preview": "测试规则",
     "sample": "输入合成示例文本（不会读取剪贴板）",
+    "saveAndConfigure": "保存并配置正则规则",
     "target": "目标分组",
     "title": "正则分类规则",
     "up": "上移"

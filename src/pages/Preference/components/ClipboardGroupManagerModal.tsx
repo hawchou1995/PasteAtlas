@@ -10,6 +10,7 @@ import {
   updateClipboardGroup,
   updateClipboardGroupsLayout,
 } from "@/commands";
+import CategoryRulesModal from "@/components/CategoryRulesModal";
 import ClipboardGroupIcon from "@/components/ClipboardGroupIcon";
 import ClipboardGroupModal from "@/components/ClipboardGroupModal";
 import CustomIconButton from "@/components/CustomIconButton";
@@ -19,7 +20,6 @@ import type {
   ClipboardGroupRecord,
 } from "@/types/clipboard";
 import { getModalApi } from "@/utils/feedback";
-import CategoryRulesModal from "./CategoryRulesModal";
 import SortableTreeModal from "./settingControls/SortableTreeModal";
 
 type GroupModalMode = "create" | "edit";

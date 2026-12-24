@@ -7,7 +7,7 @@ import type {
   RefObject,
   SetStateAction,
 } from "react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnapshot } from "valtio";
 import {
@@ -36,9 +36,13 @@ import type {
 import { cn } from "@/utils/cn";
 import { getModalApi } from "@/utils/feedback";
 
+const CategoryRulesModal = lazy(() => {
+  return import("@/components/CategoryRulesModal");
+});
+
 type GroupModalMode = "create" | "edit";
 type MoreMenuAction = "manageGroups" | "newGroup";
-type GroupMenuAction = "delete" | "edit" | "hide";
+type GroupMenuAction = "delete" | "edit" | "hide" | "rules";
 type MoreMenuGroupKey = `group:${string}`;
 
 interface RangeGroupOption {
@@ -87,6 +91,7 @@ const GROUP_MENU_ACTION = {
   DELETE: "delete",
   EDIT: "edit",
   HIDE: "hide",
+  RULES: "rules",
 } as const satisfies Record<string, GroupMenuAction>;
 
 const MORE_MENU_ACTION = {
@@ -112,6 +117,7 @@ const Group: FC = () => {
 
   const [customGroups, setCustomGroups] = useState<ClipboardGroupRecord[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [rulesTarget, setRulesTarget] = useState<string | null | undefined>();
   const [modalMode, setModalMode] = useState<GroupModalMode>("create");
   const [visibleCustomGroupCount, setVisibleCustomGroupCount] = useState(
     Number.POSITIVE_INFINITY,
@@ -350,17 +356,41 @@ const Group: FC = () => {
   /**
    * 保存分组弹框内容。
    */
-  const handleModalSubmit = async (input: ClipboardGroupInput) => {
+  const handleModalSubmit = async (
+    input: ClipboardGroupInput,
+    configureRules = false,
+  ) => {
     if (modalMode === "create") {
-      await createClipboardGroup(input);
+      const record = await createClipboardGroup(input);
+      setCustomGroups((current) => {
+        return current.some((entry) => entry.id === record.id)
+          ? current
+          : [...current, record];
+      });
       closeModal();
+      if (configureRules) setRulesTarget(record.id);
       return;
     }
 
     if (!editingGroup) return;
 
-    await updateClipboardGroup(editingGroup.id, input);
+    const id = editingGroup.id;
+    await updateClipboardGroup(id, input);
+    setCustomGroups((current) => {
+      return current.map((record) => {
+        return record.id === id ? { ...record, ...input } : record;
+      });
+    });
     closeModal();
+    if (configureRules) setRulesTarget(id);
+  };
+
+  const openRules = () => {
+    setRulesTarget(groupId);
+  };
+
+  const closeRules = () => {
+    setRulesTarget(void 0);
   };
 
   /**
@@ -375,6 +405,11 @@ const Group: FC = () => {
 
     if (action === GROUP_MENU_ACTION.EDIT) {
       openEditModal(record);
+      return;
+    }
+
+    if (action === GROUP_MENU_ACTION.RULES) {
+      setRulesTarget(record.id);
       return;
     }
 
@@ -676,6 +711,19 @@ const Group: FC = () => {
 
         {renderMoreButton()}
         {renderCreateButton()}
+        <Tooltip title={t("clipboard:categoryRules.title")}>
+          <button
+            aria-label={t("clipboard:categoryRules.title")}
+            className={cn(
+              GROUP_BUTTON_BASE_CLASS,
+              "text-ant-secondary hover:bg-ant-fill-tertiary",
+            )}
+            onClick={openRules}
+            type="button"
+          >
+            <i aria-hidden className="i-lucide:regex text-sm!" />
+          </button>
+        </Tooltip>
       </div>
 
       <ClipboardGroupModal
@@ -684,7 +732,17 @@ const Group: FC = () => {
         onCancel={closeModal}
         onSubmit={handleModalSubmit}
         open={modalOpen}
+        showCategoryRules
       />
+      {rulesTarget !== void 0 && (
+        <Suspense fallback={null}>
+          <CategoryRulesModal
+            groups={customGroups}
+            initialGroupId={rulesTarget ?? void 0}
+            onClose={closeRules}
+          />
+        </Suspense>
+      )}
     </>
   );
 };
@@ -790,7 +848,7 @@ function computeCustomGroupCapacity(
     toolbarRect.left +
     GROUP_SEPARATOR_MARGIN +
     GROUP_BUTTON_GAP;
-  const actionSlotWidth = GROUP_BUTTON_GAP + GROUP_BUTTON_WIDTH;
+  const actionSlotWidth = 2 * (GROUP_BUTTON_GAP + GROUP_BUTTON_WIDTH);
   const availableWidth = Math.max(
     0,
     toolbar.clientWidth - customStart - actionSlotWidth,
@@ -816,6 +874,11 @@ function buildGroupActionMenuItems(
       icon: "i-lucide:pencil",
       key: GROUP_MENU_ACTION.EDIT,
       label: t("clipboard:groups.edit"),
+    },
+    {
+      icon: "i-lucide:regex",
+      key: GROUP_MENU_ACTION.RULES,
+      label: t("clipboard:categoryRules.title"),
     },
     {
       icon: "i-lucide:eye-off",

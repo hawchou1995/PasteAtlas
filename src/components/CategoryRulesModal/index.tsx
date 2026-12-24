@@ -20,8 +20,10 @@ const toRules = (draft: DraftRule[]): CategoryRule[] => {
 /** Ordered local rules. The preview uses a user-entered sample, never the OS clipboard. */
 const CategoryRulesModal: FC<{
   groups: ClipboardGroupRecord[];
+  initialGroupId?: string;
   onClose: () => void;
-}> = ({ groups, onClose }) => {
+}> = (props) => {
+  const { groups, initialGroupId, onClose } = props;
   const { t } = useTranslation(["clipboard", "common"]);
   const [draft, setDraft] = useState<DraftRule[]>(() =>
     (settingsState.clipboard.categoryRules ?? []).map((rule, key) => ({
@@ -85,11 +87,32 @@ const CategoryRulesModal: FC<{
     }
   };
 
+  const addRule = () => {
+    const target =
+      groups.find((group) => group.id === initialGroupId) ?? groups[0];
+    if (!target || draft.length >= MAX_RULES) return;
+
+    changeDraft([
+      ...draft,
+      {
+        enabled: true,
+        groupId: target.id,
+        key: nextKey.current++,
+        name: "",
+        pattern: "",
+      },
+    ]);
+  };
+
   return (
     <Modal
       cancelButtonProps={{ disabled: busy }}
       cancelText={t("common:actions.cancel")}
+      classNames={{ body: "max-h-[65vh] overflow-auto" }}
+      closable={!busy}
       confirmLoading={busy}
+      keyboard={!busy}
+      mask={{ closable: false }}
       okButtonProps={{ disabled: !valid || busy }}
       okText={t("common:actions.save")}
       onCancel={onClose}
@@ -108,10 +131,11 @@ const CategoryRulesModal: FC<{
               className="flex flex-col gap-1 rounded-2 border border-ant-border p-2"
               key={rule.key}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-ant-secondary">#{index + 1}</span>
                 <Input
                   aria-label={t("clipboard:categoryRules.name")}
+                  className="min-w-20 flex-1"
                   disabled={busy}
                   maxLength={32}
                   onChange={(event) =>
@@ -122,7 +146,7 @@ const CategoryRulesModal: FC<{
                 />
                 <Select
                   aria-label={t("clipboard:categoryRules.target")}
-                  className="min-w-32"
+                  className="min-w-28 max-w-full"
                   disabled={busy}
                   onChange={(groupId: string) => editRule(index, { groupId })}
                   options={groupOptions}
@@ -186,18 +210,7 @@ const CategoryRulesModal: FC<{
         </div>
         <Button
           disabled={busy || draft.length >= MAX_RULES || groups.length === 0}
-          onClick={() =>
-            changeDraft([
-              ...draft,
-              {
-                enabled: true,
-                groupId: groups[0].id,
-                key: nextKey.current++,
-                name: "",
-                pattern: "",
-              },
-            ])
-          }
+          onClick={addRule}
         >
           {t("common:actions.add")}
         </Button>

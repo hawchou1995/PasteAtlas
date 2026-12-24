@@ -10,6 +10,7 @@
     "pattern": "Rust regex (e.g. ^PA-[0-9]+$)",
     "preview": "Test rules",
     "sample": "Enter synthetic sample text (no clipboard access)",
+    "saveAndConfigure": "Save & configure regex rules",
     "target": "Target group",
     "title": "Regex category rules",
     "up": "Move up"
