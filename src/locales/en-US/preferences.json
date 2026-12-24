@@ -576,7 +576,7 @@
       },
       "updates": {
         "autoCheck": {
-          "description": "Periodically check whether a new PasteAtlas version is available.",
+          "description": "Off by default. Checks signed stable releases periodically; downloading and installing require confirmation. Builds without a signing channel never check online.",
           "title": "Automatically Check for Updates"
         },
         "beta": {

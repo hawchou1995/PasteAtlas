@@ -1,0 +1,105 @@
+name: PasteAtlas signed release candidate
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing reviewed stable tag (vX.Y.Z)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: pasteatlas-release-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform: windows-x86_64
+            bundles: nsis
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            platform: darwin-x86_64
+            bundles: app,dmg
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            platform: darwin-aarch64
+            bundles: app,dmg
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify reviewed stable version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          python scripts/release-manifest.py verify-tag
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install -g pnpm@10.33.1
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm tsc
+      - run: pnpm test:theme
+      - run: pnpm build
+      - run: pnpm test:routes
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build signed update packages
+        shell: bash
+        env:
+          PASTEATLAS_UPDATE_PUBKEY: ${{ vars.PASTEATLAS_UPDATE_PUBKEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          RUST_TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+        run: |
+          python scripts/release-manifest.py prepare-signing
+          rustup target add "$RUST_TARGET" --toolchain 1.96.0
+          pnpm tauri build --target "$RUST_TARGET" --bundles "$BUNDLES" --config src-tauri/tauri.release.generated.json
+      - name: Stage uniquely named platform assets
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          RUST_TARGET: ${{ matrix.target }}
+          RELEASE_PLATFORM: ${{ matrix.platform }}
+        run: python scripts/release-manifest.py stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-${{ matrix.platform }}
+          path: release-assets/*
+          if-no-files-found: error
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: signed-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify asset set and generate signed-update manifest
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python scripts/release-manifest.py manifest
+      - name: Create draft for final review (never publish here)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: gh release create "$RELEASE_TAG" release-assets/* --verify-tag --draft --generate-notes --title "PasteAtlas $RELEASE_TAG"

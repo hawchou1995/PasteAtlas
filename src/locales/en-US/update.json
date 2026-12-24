@@ -2,22 +2,27 @@
   "actions": {
     "cancel": "Cancel",
     "checkAgain": "Check Again",
-    "download": "Install Update",
+    "close": "Close",
+    "download": "Download and Verify",
     "install": "Install and Relaunch",
     "later": "Remind Me Later",
     "ok": "OK",
     "releaseNotes": "View Release Notes",
+    "releases": "Open GitHub Releases",
     "skip": "Skip This Version"
   },
   "description": {
-    "available": "PasteAtlas {{version}} is now available. You are currently running {{currentVersion}}. Would you like to install it now?",
+    "available": "PasteAtlas {{version}} is available. Current version: {{currentVersion}}. Installation requires your confirmation after download.",
     "checkError": "PasteAtlas could not check for updates. Please try again later.",
     "checking": "Connecting to the update server. Please wait.",
-    "downloaded": "The update has been downloaded and is ready to install.",
+    "disabled": "Signed updates are not configured in this build ({{currentVersion}}). Check GitHub Releases manually.",
+    "downloaded": "The update signature was verified. Save your work and back up history before installing; the app will exit or restart.",
     "downloading": "Downloading PasteAtlas {{version}}. Please wait.",
     "error": "Something went wrong while checking or installing the update.",
     "idle": "Check whether a new PasteAtlas version is available.",
+    "installing": "Installing and restarting PasteAtlas. Please wait.",
     "latest": "You are already using the latest version, {{currentVersion}}.",
+    "skipped": "This version was skipped; you can check manually whenever you want.",
     "updateError": "Something went wrong while updating. Please try again."
   },
   "options": {
@@ -31,11 +36,14 @@
     "available": "A new version of PasteAtlas is available!",
     "checkError": "Could not check for updates",
     "checking": "Checking for updates...",
+    "disabled": "Signed update channel unavailable",
     "downloaded": "Ready to install",
     "downloading": "Downloading update...",
     "error": "Update failed",
     "idle": "Software Update",
+    "installing": "Installing update",
     "latest": "PasteAtlas is up to date",
+    "skipped": "Update skipped",
     "updateError": "Update failed"
   },
   "title": {

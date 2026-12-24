@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import {
   checkForUpdates,
   downloadUpdate,
+  getUpdateStatus,
   hideWindow,
   installUpdate,
   openExternalUrl,
@@ -26,7 +27,10 @@ type UpdateViewState =
   | "latest"
   | "downloading"
   | "downloaded"
-  | "error";
+  | "error"
+  | "disabled"
+  | "skipped"
+  | "installing";
 
 type UpdateErrorPhase = "checking" | "updating";
 
@@ -73,8 +77,13 @@ const Update: FC = () => {
     return `${formatBytes(progress.downloaded)} / ${formatBytes(progress.total)}`;
   }, [progress.downloaded, progress.total, state]);
 
-  const checkUpdates = async () => {
-    if (checkingRef.current) return;
+  const checkUpdates = async (readPending = false) => {
+    if (
+      checkingRef.current ||
+      state === "downloading" ||
+      state === "installing"
+    )
+      return;
 
     checkingRef.current = true;
     setUpdateState("checking");
@@ -84,10 +93,22 @@ const Update: FC = () => {
     setProgress({ downloaded: 0, progress: null, total: null });
 
     try {
-      const status = await checkForUpdates();
+      const cached = await getUpdateStatus();
+      const status =
+        !cached.configured || (readPending && cached.update)
+          ? cached
+          : await checkForUpdates();
       setCurrentVersion(status.currentVersion);
       setUpdate(status.update);
-      setUpdateState(status.update ? "available" : "latest");
+      setUpdateState(
+        !status.configured
+          ? "disabled"
+          : status.update?.downloaded
+            ? "downloaded"
+            : status.update
+              ? "available"
+              : "latest",
+      );
     } catch (error) {
       log.warn("check for updates failed", error);
       setErrorPhase("checking");
@@ -124,8 +145,9 @@ const Update: FC = () => {
   };
 
   const installCurrentUpdate = async () => {
-    if (!update) return;
+    if (!update || state !== "downloaded") return;
 
+    setUpdateState("installing");
     try {
       await installUpdate(update.version);
     } catch (error) {
@@ -142,7 +164,7 @@ const Update: FC = () => {
     try {
       const status = await skipUpdateVersion(update.version);
       setUpdate(status.update);
-      setUpdateState("latest");
+      setUpdateState("skipped");
     } catch (error) {
       log.warn("skip update failed", error);
       setUpdateState("error");
@@ -155,10 +177,12 @@ const Update: FC = () => {
   };
 
   const openReleaseNotes = async () => {
-    if (!update) return;
-
     try {
-      await openExternalUrl(resolveReleaseNotesUrl(update.version));
+      await openExternalUrl(
+        update
+          ? resolveReleaseNotesUrl(update.version)
+          : "https://github.com/hawchou1995/PasteAtlas/releases",
+      );
     } catch (error) {
       log.warn("open update release notes failed", error);
     }
@@ -169,7 +193,7 @@ const Update: FC = () => {
   };
 
   useMount(async () => {
-    await checkUpdates();
+    await checkUpdates(true);
   });
 
   useTauriListen<WindowVisibilityPayload>(
@@ -178,7 +202,7 @@ const Update: FC = () => {
       if (event.payload.label !== WINDOW_LABEL.UPDATE) return;
       if (!event.payload.visible) return;
 
-      void checkUpdates();
+      void checkUpdates(true);
     },
   );
 
@@ -209,13 +233,19 @@ const Update: FC = () => {
               {description}
             </p>
 
-            {showReleaseNotesLink ? (
+            {showReleaseNotesLink ||
+            state === "disabled" ||
+            state === "error" ? (
               <Button
                 className="mt-1 h-auto p-0 text-sm"
                 onClick={openReleaseNotes}
                 type="link"
               >
-                {t("update:actions.releaseNotes")}
+                {t(
+                  update
+                    ? "update:actions.releaseNotes"
+                    : "update:actions.releases",
+                )}
               </Button>
             ) : null}
 
@@ -260,17 +290,24 @@ const Update: FC = () => {
 
           {state === "checking" || state === "downloading" ? (
             <Button onClick={closeWindow} shape="round">
-              {t("update:actions.cancel")}
+              {t("update:actions.close")}
             </Button>
           ) : null}
 
-          {state === "idle" || state === "error" ? (
-            <Button onClick={checkUpdates} shape="round">
+          {state === "idle" ||
+          state === "error" ||
+          state === "latest" ||
+          state === "skipped" ? (
+            <Button onClick={() => void checkUpdates()} shape="round">
               {t("update:actions.checkAgain")}
             </Button>
           ) : null}
 
-          {state === "latest" || state === "error" ? (
+          {state === "latest" ||
+          state === "error" ||
+          state === "disabled" ||
+          state === "skipped" ||
+          state === "downloaded" ? (
             <Button onClick={closeWindow} shape="round" type="primary">
               {t("update:actions.ok")}
             </Button>
@@ -334,6 +371,10 @@ function resolveDescription(
     });
   }
   if (state === "downloaded") return t("update:description.downloaded");
+  if (state === "disabled")
+    return t("update:description.disabled", { currentVersion });
+  if (state === "skipped") return t("update:description.skipped");
+  if (state === "installing") return t("update:description.installing");
   if (state === "error") {
     return t(
       errorPhase === "checking"

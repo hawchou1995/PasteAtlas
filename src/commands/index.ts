@@ -250,6 +250,7 @@ export interface UpdateMetadata {
 }
 
 export interface AppUpdateStatus {
+  configured: boolean;
   currentVersion: string;
   update: UpdateMetadata | null;
 }

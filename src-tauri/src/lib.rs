@@ -75,6 +75,12 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_macos_permissions::init());
 
+    let builder = if let Some(key) = update::public_key() {
+        builder.plugin(tauri_plugin_updater::Builder::new().pubkey(key).build())
+    } else {
+        builder
+    };
+
 
     builder
         .plugin(tauri_plugin_opener::init())
@@ -244,7 +250,8 @@ pub fn run() {
                 }
             }
 
-            // Auto-update remains disabled until a PasteAtlas signing channel exists.
+            // Only signed builds schedule opt-in automatic checks.
+            update::schedule_auto_check(&handle);
 
             // Windows 冷启动文件关联：第一个实例从自身启动参数里取 `.pasteatlasbak` 路径。
             // 已运行时双击由 `single_instance` 回调处理；此处覆盖应用未启动时双击的冷启动场景，

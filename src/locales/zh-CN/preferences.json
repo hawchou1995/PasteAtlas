@@ -576,7 +576,7 @@
       },
       "updates": {
         "autoCheck": {
-          "description": "定期检查 PasteAtlas 是否有可用的新版本。",
+          "description": "默认关闭。启用后定期检查正式签名版本；下载和安装仍需手动确认。未配置签名通道的构建不会联网。",
           "title": "自动检查更新"
         },
         "beta": {

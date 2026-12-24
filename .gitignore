@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local release staging; never commit generated release config or assets.
+/src-tauri/tauri.release.generated.json
+/release-assets/

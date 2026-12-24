@@ -839,8 +839,39 @@ export const preferenceTabs: PreferenceTab[] = [
         settings: [
           {
             control: { type: "action" },
+            id: "about.checkUpdates",
+            keywords: ["version", "update", "release"],
+          },
+          {
+            control: { type: "action" },
             id: "about.github",
             keywords: ["github", "source", "repository"],
+          },
+        ],
+      },
+      {
+        id: "updates",
+        settings: [
+          {
+            control: { type: "switch" },
+            id: "updates.autoCheck",
+            keywords: ["automatic", "updates"],
+            path: ["update", "autoCheck"],
+            value: (settings) => settings.update.autoCheck,
+          },
+          {
+            control: {
+              options: [
+                { value: "daily" },
+                { value: "weekly" },
+                { value: "monthly" },
+              ],
+              type: "select",
+            },
+            disabledWhen: (settings) => !settings.update.autoCheck,
+            id: "updates.frequency",
+            path: ["update", "frequency"],
+            value: (settings) => settings.update.frequency,
           },
         ],
       },

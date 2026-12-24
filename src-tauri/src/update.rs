@@ -1,4 +1,4 @@
-use std::{sync::Mutex, time::Duration};
+use std::{sync::{atomic::{AtomicBool, Ordering}, Mutex}, time::Duration};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -10,18 +10,14 @@ use crate::core::{AppError, Result};
 use crate::settings::{SettingsStore, Update as UpdateSettings, UpdateFrequency};
 
 const UPDATE_PROGRESS_EVENT: &str = "update://progress";
-const STABLE_ENDPOINT_ENV: &str = "PASTEATLAS_UPDATE_ENDPOINT";
-const BETA_ENDPOINT_ENV: &str = "PASTEATLAS_UPDATE_BETA_ENDPOINT";
-const NIGHTLY_ENDPOINT_ENV: &str = "PASTEATLAS_UPDATE_NIGHTLY_ENDPOINT";
 const DEFAULT_STABLE_ENDPOINT: &str = "https://github.com/hawchou1995/PasteAtlas/releases/latest/download/latest.json";
-const DEFAULT_BETA_ENDPOINT: &str = "https://github.com/hawchou1995/PasteAtlas/releases/latest/download/latest.json";
-const DEFAULT_NIGHTLY_ENDPOINT: &str = "https://github.com/hawchou1995/PasteAtlas/releases/latest/download/latest.json";
 const AUTO_CHECK_INITIAL_DELAY_SECONDS: u64 = 8;
 const AUTO_CHECK_SETTINGS_REFRESH_SECONDS: u64 = 60 * 60;
 const AUTO_CHECK_FAILURE_RETRY_SECONDS: u64 = 60 * 60;
 
 pub struct UpdateState {
     current: Mutex<Option<PendingUpdate>>,
+    busy: AtomicBool,
 }
 
 struct PendingUpdate {
@@ -34,6 +30,7 @@ struct PendingUpdate {
 #[serde(rename_all = "camelCase")]
 pub struct AppUpdateStatus {
     pub current_version: String,
+    pub configured: bool,
     pub update: Option<UpdateMetadata>,
 }
 
@@ -67,6 +64,7 @@ impl UpdateState {
     pub fn new() -> Self {
         Self {
             current: Mutex::new(None),
+            busy: AtomicBool::new(false),
         }
     }
 
@@ -81,8 +79,15 @@ impl UpdateState {
 
         AppUpdateStatus {
             current_version,
+            configured: public_key().is_some(),
             update,
         }
+    }
+
+    fn begin(&self) -> Result<OperationGuard<'_>> {
+        self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map_err(|_| AppError::Other(anyhow::anyhow!("an update operation is already in progress")))?;
+        Ok(OperationGuard(&self.busy))
     }
 
     fn set_update(&self, update: Option<PendingUpdate>) {
@@ -145,6 +150,20 @@ impl UpdateState {
     }
 }
 
+struct OperationGuard<'a>(&'a AtomicBool);
+
+impl Drop for OperationGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// The trust root is a compile-time public key, never a runtime setting.
+/// Unsigned development/CI builds have no network updater.
+pub fn public_key() -> Option<&'static str> {
+    option_env!("PASTEATLAS_UPDATE_PUBKEY").map(str::trim).filter(|key| !key.is_empty())
+}
+
 pub fn init(app: &AppHandle) {
     app.manage(UpdateState::new());
 }
@@ -155,24 +174,20 @@ pub async fn status(app: &AppHandle) -> AppUpdateStatus {
 }
 
 pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> {
-    // First release: no signed update channel has been configured; never query the upstream service.
-    const SIGNED_UPDATES_CONFIGURED: bool = false;
-    if !SIGNED_UPDATES_CONFIGURED {
-        return Err(AppError::Other(anyhow::anyhow!("PasteAtlas 0.1: signed updates are not configured; use the GitHub Releases page.")));
-    }
+    let Some(key) = public_key() else {
+        return Ok(status(app).await);
+    };
     if matches!(mode, CheckMode::Auto) && !should_auto_check(app) {
         return Ok(status(app).await);
     }
-
+    let state = app.state::<UpdateState>();
+    let _operation = state.begin()?;
     let settings = app.state::<SettingsStore>().snapshot();
-    let endpoints = update_endpoints(
-        settings.update.include_beta,
-        settings.update.include_nightly,
-    )?;
-    let updater = app
-        .updater_builder()
-        .endpoints(endpoints)
-        .context("failed to configure update endpoints")?
+    let updater = app.updater_builder()
+        .pubkey(key)
+        .endpoints(vec![DEFAULT_STABLE_ENDPOINT.parse().context("invalid built-in update endpoint")?])
+        .context("failed to configure update endpoint")?
+        .timeout(Duration::from_secs(120))
         .build()
         .context("failed to build updater")?;
 
@@ -180,9 +195,10 @@ pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> 
         .check()
         .await
         .context("failed to check for updates")?;
-    let state = app.state::<UpdateState>();
-
     if let Some(update) = found {
+        if !is_release_download(&update.download_url, &update.version) {
+            return Err(AppError::Other(anyhow::anyhow!("update package is not from the PasteAtlas release channel")));
+        }
         let metadata = metadata_from_update(&update);
         let skipped = settings
             .update
@@ -190,14 +206,18 @@ pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> 
             .as_deref()
             .is_some_and(|version| version == metadata.version);
 
-        if skipped {
+        if skipped && matches!(mode, CheckMode::Auto) {
             state.set_update(None);
         } else {
-            state.set_update(Some(PendingUpdate {
-                update,
-                metadata,
-                bytes: None,
-            }));
+            // Preserve an already verified payload only for the exact same signed artifact.
+            state.with_current(|current| {
+                let bytes = current.as_mut().filter(|previous| {
+                    previous.metadata.version == metadata.version
+                        && previous.update.download_url == update.download_url
+                        && previous.update.signature == update.signature
+                }).and_then(|previous| previous.bytes.take());
+                *current = Some(PendingUpdate { update, metadata, bytes });
+            });
         }
     } else {
         state.set_update(None);
@@ -209,8 +229,9 @@ pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> 
 }
 
 pub async fn download(app: &AppHandle, version: String) -> Result<UpdateMetadata> {
+    let state = app.state::<UpdateState>();
+    let _operation = state.begin()?;
     let update = {
-        let state = app.state::<UpdateState>();
         state.with_current(|current| {
             let pending = current
                 .as_ref()
@@ -243,10 +264,19 @@ pub async fn download(app: &AppHandle, version: String) -> Result<UpdateMetadata
 }
 
 pub fn install(app: &AppHandle, version: String) -> Result<()> {
-    app.state::<UpdateState>().install_downloaded(&version)
+    let state = app.state::<UpdateState>();
+    let _operation = state.begin()?;
+    state.install_downloaded(&version)?;
+    // The updater exits on Windows; on macOS restart explicitly after successful installation.
+    #[cfg(target_os = "macos")]
+    app.restart();
+    #[cfg(not(target_os = "macos"))]
+    Ok(())
 }
 
 pub fn skip(app: &AppHandle, version: String) -> Result<AppUpdateStatus> {
+    let state = app.state::<UpdateState>();
+    let _operation = state.begin()?;
     let patch = serde_json::json!({
         "update": {
             "skippedVersion": version,
@@ -262,6 +292,7 @@ pub fn skip(app: &AppHandle, version: String) -> Result<AppUpdateStatus> {
 }
 
 pub fn schedule_auto_check(app: &AppHandle) {
+    if public_key().is_none() { return; }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(AUTO_CHECK_INITIAL_DELAY_SECONDS)).await;
@@ -308,46 +339,15 @@ fn metadata_from_update(update: &TauriUpdate) -> UpdateMetadata {
     }
 }
 
-fn update_endpoints(include_beta: bool, include_nightly: bool) -> Result<Vec<Url>> {
-    let stable_endpoint =
-        std::env::var(STABLE_ENDPOINT_ENV).unwrap_or_else(|_| DEFAULT_STABLE_ENDPOINT.to_owned());
-    let beta_endpoint =
-        std::env::var(BETA_ENDPOINT_ENV).unwrap_or_else(|_| DEFAULT_BETA_ENDPOINT.to_owned());
-    let nightly_endpoint =
-        std::env::var(NIGHTLY_ENDPOINT_ENV).unwrap_or_else(|_| DEFAULT_NIGHTLY_ENDPOINT.to_owned());
-
-    update_endpoints_from_values(
-        include_beta,
-        include_nightly,
-        &stable_endpoint,
-        &beta_endpoint,
-        &nightly_endpoint,
-    )
-}
-
-fn update_endpoints_from_values(
-    include_beta: bool,
-    include_nightly: bool,
-    stable_endpoint: &str,
-    beta_endpoint: &str,
-    nightly_endpoint: &str,
-) -> Result<Vec<Url>> {
-    let mut endpoints = Vec::new();
-    if include_nightly {
-        endpoints.push(parse_endpoint(nightly_endpoint)?);
-    }
-    if include_beta {
-        endpoints.push(parse_endpoint(beta_endpoint)?);
-    }
-    endpoints.push(parse_endpoint(stable_endpoint)?);
-
-    Ok(endpoints)
-}
-
-fn parse_endpoint(endpoint: &str) -> Result<Url> {
-    endpoint
-        .parse::<Url>()
-        .map_err(|err| AppError::Other(anyhow::anyhow!("update endpoint is invalid: {err}")))
+fn is_release_download(url: &Url, version: &str) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("github.com")
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.path().starts_with(&format!("/hawchou1995/PasteAtlas/releases/download/v{version}/"))
 }
 
 fn should_auto_check(app: &AppHandle) -> bool {
@@ -499,23 +499,25 @@ mod tests {
     }
 
     #[test]
-    fn update_endpoints_include_enabled_channels_before_stable() {
-        let endpoints = update_endpoints_from_values(
-            true,
-            true,
-            "https://example.com/update?channel=stable",
-            "https://example.com/update?channel=beta",
-            "https://example.com/update?channel=nightly",
-        )
-        .unwrap();
+    fn release_download_is_bound_to_repo_and_version() {
+        let valid = "https://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe";
+        assert!(is_release_download(&Url::parse(valid).unwrap(), "0.3.0"));
+        assert!(!is_release_download(&Url::parse(valid).unwrap(), "0.3.1"));
+        for invalid in [
+            "http://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe",
+            "https://example.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe",
+            "https://github.com/hawchou1995/Other/releases/download/v0.3.0/PasteAtlas.exe",
+        ] {
+            assert!(!is_release_download(&Url::parse(invalid).unwrap(), "0.3.0"));
+        }
+    }
 
-        assert_eq!(
-            endpoints.iter().map(Url::as_str).collect::<Vec<_>>(),
-            [
-                "https://example.com/update?channel=nightly",
-                "https://example.com/update?channel=beta",
-                "https://example.com/update?channel=stable",
-            ]
-        );
+    #[test]
+    fn operations_are_serialized_and_recover_after_drop() {
+        let state = UpdateState::new();
+        let operation = state.begin().unwrap();
+        assert!(state.begin().is_err());
+        drop(operation);
+        assert!(state.begin().is_ok());
     }
 }
