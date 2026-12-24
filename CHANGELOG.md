@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.1] - Candidate
+
+- Unify the About page update entry, schedule, status and last check time.
+
 ## [0.3.0] - Candidate
 
 - Main-panel regex rule access and group-linked rule creation.

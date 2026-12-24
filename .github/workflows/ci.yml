@@ -19,6 +19,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm tsc
       - run: pnpm test:theme
+      - run: node --test scripts/check-preference-update.mjs
       - run: node --test integrations/mcp/handoff.test.mjs
       - run: python scripts/test-release-manifest.py
       - run: pnpm build

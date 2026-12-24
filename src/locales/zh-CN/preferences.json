@@ -1,9 +1,15 @@
 {
   "about": {
+    "channelReady": "签名更新通道已就绪",
     "checkUpdates": "检查更新",
+    "currentVersion": "当前版本 {{version}} ·",
+    "lastChecked": "上次检查：{{date}}",
+    "neverChecked": "尚未检查",
     "sponsor": "赞赏支持",
     "sponsorHint": "如果 PasteAtlas 帮到了你，可以给项目一点支持。",
-    "sponsorQrAlt": "赞赏二维码"
+    "sponsorQrAlt": "赞赏二维码",
+    "statusUnknown": "更新状态暂不可用",
+    "updateAvailable": "可更新至 {{version}}"
   },
   "backup": {
     "export": {
@@ -75,7 +81,7 @@
     },
     "sections": {
       "about": {
-        "title": "应用信息"
+        "title": "软件更新"
       },
       "actions": {
         "title": "快捷动作"

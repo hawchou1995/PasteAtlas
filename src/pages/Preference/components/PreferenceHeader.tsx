@@ -120,7 +120,7 @@ const SectionTabs: FC<SectionTabsProps> = (props) => {
 
   return (
     <div className="mt-3 flex items-center gap-3" data-tauri-drag-region>
-      {sections.map((section) => {
+      {(sections.length > 1 ? sections : []).map((section) => {
         const selected = section.id === activeSectionId;
         const handleClick = () => {
           onSectionSelect(section.id);
