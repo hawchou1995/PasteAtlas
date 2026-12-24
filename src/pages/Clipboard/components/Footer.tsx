@@ -25,8 +25,9 @@ const Footer = () => {
   };
 
   return (
-    <div className="flex items-center justify-between px-3 py-1">
-      <span className="text-ant-tertiary text-xs">
+    <div className="haw-footer flex items-center justify-between gap-1 px-3 py-1">
+      <span className="haw-status flex items-center gap-1.5">
+        <span className="haw-signal" aria-hidden="true" />
         {t("footer.total", { count: total ?? 0 })}
       </span>
 

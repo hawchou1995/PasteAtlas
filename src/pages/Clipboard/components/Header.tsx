@@ -179,56 +179,67 @@ const Header: FC = () => {
   ];
 
   return (
-    <div
-      className="flex items-center justify-between p-3 pb-2"
-      data-tauri-drag-region
-    >
-      <img alt={t("header.logoAlt")} className="size-5" src="/logo.png" />
+    <div data-tauri-drag-region>
+      <div
+        className="haw-masthead flex items-center justify-between px-3"
+        data-tauri-drag-region
+      >
+        <div className="flex min-w-0 items-center gap-2" data-tauri-drag-region>
+          <img
+            alt={t("header.logoAlt")}
+            className="haw-brand-icon"
+            src="/logo.png"
+          />
+          <span className="haw-wordmark" data-tauri-drag-region>
+            HawClip
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <Tooltip title={t(pinned ? "header.unpin" : "header.pin")}>
+            <CustomIconButton
+              icon={
+                <KeyHint
+                  hintKey="P"
+                  iconName="i-lets-icons:pin"
+                  onKeyPress={handleTogglePinned}
+                />
+              }
+              onClick={handleTogglePinned}
+              size="small"
+              type={pinned ? "primary" : "text"}
+            />
+          </Tooltip>
 
-      <div className="flex items-center gap-1">
+          <Dropdown
+            menu={{ items: moreMenuItems, onClick: handleMoreMenuClick }}
+            tooltip={t("header.moreActions")}
+            trigger={MORE_ACTION_TRIGGER}
+          >
+            <CustomIconButton
+              icon={
+                <KeyHint
+                  hintKey=","
+                  iconName="i-lets-icons:meatballs-menu"
+                  onKeyPress={handleOpenPreference}
+                />
+              }
+              size="small"
+              type="text"
+            />
+          </Dropdown>
+        </div>
+      </div>
+      <div className="haw-search-row">
         <SearchInput
           allowClear
           blurToken={searchBlurToken}
-          className="w-40"
+          className="w-full"
           clearToken={searchClearToken}
           focusToken={searchFocusToken}
           onChange={handleKeywordChange}
           placeholder={t("header.searchPlaceholder")}
           size="small"
         />
-
-        <Tooltip title={t(pinned ? "header.unpin" : "header.pin")}>
-          <CustomIconButton
-            icon={
-              <KeyHint
-                hintKey="P"
-                iconName="i-lets-icons:pin"
-                onKeyPress={handleTogglePinned}
-              />
-            }
-            onClick={handleTogglePinned}
-            size="small"
-            type={pinned ? "primary" : "text"}
-          />
-        </Tooltip>
-
-        <Dropdown
-          menu={{ items: moreMenuItems, onClick: handleMoreMenuClick }}
-          tooltip={t("header.moreActions")}
-          trigger={MORE_ACTION_TRIGGER}
-        >
-          <CustomIconButton
-            icon={
-              <KeyHint
-                hintKey=","
-                iconName="i-lets-icons:meatballs-menu"
-                onKeyPress={handleOpenPreference}
-              />
-            }
-            size="small"
-            type="text"
-          />
-        </Dropdown>
       </div>
     </div>
   );

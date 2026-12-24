@@ -1,11 +1,11 @@
 [package]
-name = "EcoPaste"
-version = "1.1.0"
-description = "A local-first clipboard manager for macOS and Windows."
-authors = ["ayangweb"]
+name = "HawClip"
+version = "0.1.0"
+description = "HawClip: local-first clipboard workbench"
+authors = ["ayangweb (upstream)", "HawChow"]
 license = "Apache-2.0"
-homepage = "https://github.com/EcoPasteHub/EcoPaste"
-repository = "https://github.com/EcoPasteHub/EcoPaste"
+homepage = "https://github.com/hawchou1995/HawClip"
+repository = "https://github.com/hawchou1995/HawClip"
 readme = "../README.md"
 publish = false
 edition = "2021"

@@ -5,9 +5,12 @@
       "nsis": {
         "displayLanguageSelector": true,
         "installMode": "both",
-        "languages": ["English", "SimpChinese"]
+        "languages": [
+          "English",
+          "SimpChinese"
+        ]
       }
     }
   },
-  "identifier": "com.ayangweb.eco-paste"
+  "identifier": "com.hawchou.hawclip"
 }

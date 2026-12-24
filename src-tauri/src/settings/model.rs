@@ -264,7 +264,7 @@ pub struct Sensitive {
 impl Default for Sensitive {
     fn default() -> Self {
         Self {
-            collect_secrets: true,
+            collect_secrets: false,
             redact_secrets: true,
         }
     }
@@ -643,4 +643,14 @@ pub enum UpdateFrequency {
     Daily,
     Weekly,
     Monthly,
+}
+
+#[cfg(test)]
+mod hawclip_privacy_tests {
+    #[test]
+    fn sensitive_capture_is_opt_in() {
+        let defaults = super::Sensitive::default();
+        assert!(!defaults.collect_secrets);
+        assert!(defaults.redact_secrets);
+    }
 }

@@ -10,12 +10,12 @@ use crate::core::{AppError, Result};
 use crate::settings::{SettingsStore, Update as UpdateSettings, UpdateFrequency};
 
 const UPDATE_PROGRESS_EVENT: &str = "update://progress";
-const STABLE_ENDPOINT_ENV: &str = "ECOPASTE_UPDATE_ENDPOINT";
-const BETA_ENDPOINT_ENV: &str = "ECOPASTE_UPDATE_BETA_ENDPOINT";
-const NIGHTLY_ENDPOINT_ENV: &str = "ECOPASTE_UPDATE_NIGHTLY_ENDPOINT";
-const DEFAULT_STABLE_ENDPOINT: &str = "https://releases.ecopaste.cn/update?channel=stable";
-const DEFAULT_BETA_ENDPOINT: &str = "https://releases.ecopaste.cn/update?channel=beta";
-const DEFAULT_NIGHTLY_ENDPOINT: &str = "https://releases.ecopaste.cn/update?channel=nightly";
+const STABLE_ENDPOINT_ENV: &str = "HAWCLIP_UPDATE_ENDPOINT";
+const BETA_ENDPOINT_ENV: &str = "HAWCLIP_UPDATE_BETA_ENDPOINT";
+const NIGHTLY_ENDPOINT_ENV: &str = "HAWCLIP_UPDATE_NIGHTLY_ENDPOINT";
+const DEFAULT_STABLE_ENDPOINT: &str = "https://github.com/hawchou1995/HawClip/releases/latest/download/latest.json";
+const DEFAULT_BETA_ENDPOINT: &str = "https://github.com/hawchou1995/HawClip/releases/latest/download/latest.json";
+const DEFAULT_NIGHTLY_ENDPOINT: &str = "https://github.com/hawchou1995/HawClip/releases/latest/download/latest.json";
 const AUTO_CHECK_INITIAL_DELAY_SECONDS: u64 = 8;
 const AUTO_CHECK_SETTINGS_REFRESH_SECONDS: u64 = 60 * 60;
 const AUTO_CHECK_FAILURE_RETRY_SECONDS: u64 = 60 * 60;
@@ -155,6 +155,11 @@ pub async fn status(app: &AppHandle) -> AppUpdateStatus {
 }
 
 pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> {
+    // First release: no signed update channel has been configured; never query the upstream service.
+    const SIGNED_UPDATES_CONFIGURED: bool = false;
+    if !SIGNED_UPDATES_CONFIGURED {
+        return Err(AppError::Other(anyhow::anyhow!("HawClip 0.1: signed updates are not configured; use the GitHub Releases page.")));
+    }
     if matches!(mode, CheckMode::Auto) && !should_auto_check(app) {
         return Ok(status(app).await);
     }

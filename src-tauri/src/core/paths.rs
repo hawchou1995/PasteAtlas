@@ -33,9 +33,9 @@ const STATE_DIR: &str = "state";
 /// 固定留在 `<app_local_data>/<env>` 的 bootstrap manifest 文件名。
 const STORAGE_MANIFEST_FILENAME: &str = "storage.json";
 /// 写入真实数据根的 identity manifest 文件名，用于识别 EcoPaste 数据目录。
-const STORAGE_IDENTITY_FILENAME: &str = ".ecopaste-storage.json";
+const STORAGE_IDENTITY_FILENAME: &str = ".hawclip-storage.json";
 /// 用户选择父目录后创建的数据子目录名。
-const CUSTOM_DATA_DIR_NAME: &str = "EcoPasteData";
+const CUSTOM_DATA_DIR_NAME: &str = "HawClipData";
 /// 存储 manifest 格式版本。
 const STORAGE_MANIFEST_VERSION: u16 = 1;
 
@@ -346,7 +346,7 @@ mod tests {
 
         assert_eq!(
             custom_data_dir(temp.path()),
-            temp.path().join("EcoPasteData").join(env_dir())
+            temp.path().join("HawClipData").join(env_dir())
         );
     }
 

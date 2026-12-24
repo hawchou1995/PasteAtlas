@@ -5,6 +5,7 @@ import { type ThemeConfig, theme } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Theme as SettingsTheme } from "@/types/settings";
 import { log } from "@/utils/log";
+import { industrialPalettes, industrialToken } from "@/styles/industrialTheme";
 
 type ResolvedTheme = "light" | "dark";
 type NativeTheme = ResolvedTheme | null;
@@ -64,8 +65,8 @@ export const useAppTheme = (mode: SettingsTheme): ThemeConfig => {
   const algorithm =
     resolvedTheme === "dark" ? theme.darkAlgorithm : theme.defaultAlgorithm;
   const antdTheme = useMemo(() => {
-    return { algorithm };
-  }, [algorithm]);
+    return { algorithm, token: industrialToken(resolvedTheme) };
+  }, [algorithm, resolvedTheme]);
 
   /**
    * 接收 Tauri 系统主题变化事件，驱动 `auto` 模式的实际主题。
@@ -121,6 +122,11 @@ export const useAppTheme = (mode: SettingsTheme): ThemeConfig => {
     const root = document.documentElement;
     root.classList.toggle("dark", resolvedTheme === "dark");
     root.classList.toggle("light", resolvedTheme === "light");
+    for (const [key, value] of Object.entries(
+      industrialPalettes[resolvedTheme],
+    )) {
+      root.style.setProperty("--haw-" + key, value);
+    }
   }, [resolvedTheme]);
 
   useEffect(() => {

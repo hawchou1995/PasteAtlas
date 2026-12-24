@@ -627,28 +627,10 @@ fn legacy_data_candidates_from_defaults(
 }
 
 fn default_legacy_data_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(home) = std::env::var_os("HOME") {
-            let base = PathBuf::from(home).join("Library/Application Support");
-            candidates.push(base.join("com.ayangweb.EcoPaste"));
-            candidates.push(base.join("EcoPaste"));
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        if let Some(app_data) = std::env::var_os("APPDATA") {
-            let base = PathBuf::from(app_data);
-            candidates.push(base.join("com.ayangweb.EcoPaste"));
-            candidates.push(base.join("EcoPaste"));
-        }
-    }
-
-    candidates
+    // HawClip starts with its own independent data. No automatic scanning of EcoPaste.
+    Vec::new()
 }
+
 
 fn custom_legacy_data_candidates(
     default_dir: &Path,

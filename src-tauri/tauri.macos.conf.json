@@ -1,6 +1,8 @@
 {
   "bundle": {
-    "resources": ["assets/tray-mac.ico"]
+    "resources": [
+      "assets/tray-mac.ico"
+    ]
   },
-  "identifier": "com.ayangweb.eco-paste"
+  "identifier": "com.hawchou.hawclip"
 }

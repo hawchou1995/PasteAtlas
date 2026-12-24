@@ -1,45 +1,48 @@
-<div align="center">
-  <img src="./public/logo.png" alt="EcoPaste" width="96" height="96" />
+# HawClip · 本地剪贴板工作台
 
-# EcoPaste
+> Free, local-first, open-source. Rust · Tauri 2 · React · SQLite.
 
-**A local-first clipboard manager for macOS and Windows.**
+HawClip is an **independent Apache-2.0 fork of EcoPaste v1.1.0**. The first version adds an original, restrained industrial light/dark theme to its mature clipboard workflow. It is not associated with Hypergryph, Gryphline or Arknights: Endfield. No official game assets are included.
 
-English | [简体中文](./README.zh-CN.md)
+## 明暗主题预览
 
-  <br />
+以下截图为**实际 React UI 使用合成测试记录**在隔离浏览器中渲染（360×600），不读取真实剪贴板，不代表原生安装包已经验收。
 
-  <img alt="Tauri v2" src="https://img.shields.io/badge/Tauri-v2-24c8db?style=flat-square" />
-  <img alt="Rust first" src="https://img.shields.io/badge/Rust-first-b7410e?style=flat-square" />
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61dafb?style=flat-square" />
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-supported-000000?style=flat-square&logo=apple&logoColor=white" />
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-supported-0078d4?style=flat-square&logo=windows&logoColor=white" />
-</div>
+| Paper · 明亮纸白 | Graphite · 深色石墨 |
+|---|---|
+| ![HawClip light theme](docs/screenshots/light.png) | ![HawClip dark theme](docs/screenshots/dark.png) |
 
-## About
+## 0.1.0 初版
 
-EcoPaste is an open-source desktop clipboard manager built with a Rust-first Tauri architecture: durable behavior lives in Rust, while the React frontend focuses on rendering and interaction.
+- 沿用上游的多格式系统剪贴板历史、搜索、分组、收藏、置顶、备注、快捷键与原生预览。
+- 明亮纸白 / 深色石墨 / 系统跟随三种模式；信号黄强调、直角控件、清晰键盘焦点。
+- 独立的 HawClip 应用及数据身份；不会自动扫描或导入 EcoPaste 数据。
+- 不使用上游更新服务或签名密钥。自动更新暂未启用；通过本仓库发布渠道手动升级。
+- **尚未实现**离线 OCR、AI Provider、MCP、跨设备同步与 Linux 原生支持；均为后续里程碑，不是当前功能承诺。
 
-The app is designed to be fast, lightweight, and maintainable, with local storage, SQLite search, native shortcuts, tray integration, backup support, and a focused cross-platform surface for macOS and Windows.
+默认快捷键 Alt+C 唤起面板，Alt+X 打开设置。默认不接管 Win+V、不自启动、不提权；高置信敏感凭据采集默认关闭。真实剪贴板可能含敏感信息：请按应用禁用采集，并勿把密码保存进普通历史。
 
-## Features
+## Build from source
 
-- Capture clipboard history for plain text, HTML, RTF, images, files, and folders.
-- Search clipboard content and notes with SQLite FTS5.
-- Filter history by source application and content type.
-- Protect sensitive content by skipping high-confidence secrets such as private keys, service tokens, AWS keys, and JWTs.
-- Preview text, images, and files in a dedicated preview window.
-- Paste, copy, copy as plain text, reveal files, open links, add notes, pin, favorite, delete, and drag items out to other apps.
-- Organize history with favorites, pinned items, notes, custom groups, and configurable item actions.
-- Tune capture order, size limits, retention, display density, list sorting, and window behavior.
-- Export and import `.ecopastebak` backups, including encrypted backup containers.
-- Keep clipboard data, resources, and settings local to your machine.
+Prerequisites: Windows 10/11 or macOS with native build tools, Rust toolchain from rust-toolchain.toml, Node 22+, pnpm 10.33.1.
 
-## Contributing
+    pnpm install --frozen-lockfile --ignore-scripts
+    pnpm tsc
+    pnpm build
+    cargo test --locked --manifest-path src-tauri/Cargo.toml
+    pnpm tauri dev
+    pnpm tauri build
 
-Development setup, architecture notes, quality checks, and contribution
-expectations live in the [contribution guide](./CONTRIBUTING.md).
+The Windows CI workflow builds an unsigned NSIS installer if successfully completed. macOS and Windows actual desktop acceptance remain separate from CI. Linux is not claimed as supported in 0.1.0.
 
-## License
+## Architecture
 
-EcoPaste is licensed under the [Apache License 2.0](./LICENSE).
+- React / Ant Design / UnoCSS: UI only, design tokens in src/styles/industrialTheme.ts.
+- Rust / Tauri / SQLite: platform capture, search, storage, commands, native paste and encrypted backups inherited from EcoPaste.
+- Future: independent local OCR, opt-in AI adapters (own keys / local models), read-only scoped MCP, encrypted self-hosted sync and native Linux adapters.
+
+See [DESIGN.md](DESIGN.md), [ROADMAP.md](ROADMAP.md) and [validation notes](docs/validation.md). To preview only the UI: run pnpm dev:vite and visit /theme-preview.html?theme=light (or dark); this development-only route mocks all IPC and uses synthetic data.
+
+## Credit & license
+
+Original upstream: [ayangweb/EcoPaste v1.1.0](https://github.com/ayangweb/EcoPaste/tree/v1.1.0), commit 175126926ea89a2165cc85def0309cd5d27e744d. Copyright 2026 ayangweb. Original code retains Apache-2.0 terms; HawClip changes are also Apache-2.0. Git history and LICENSE preserve upstream attribution. Visual references were independently interpreted; trademarks are the property of their respective owners.

@@ -628,7 +628,7 @@ export const openPreferenceDirectory = (target: PreferenceDirectoryTarget) => {
 };
 
 /**
- * 导出历史数据库、资源和设置为 `.ecopastebak` 备份包。
+ * 导出历史数据库、资源和设置为 `.hawclipbak` 备份包。
  */
 export const exportHistoryBackup = async (
   targetPath: string,
@@ -654,7 +654,7 @@ export const exportHistoryBackup = async (
 };
 
 /**
- * 识别 `.ecopastebak` 文件并广播给偏好页导入接收壳。
+ * 识别 `.hawclipbak` 文件并广播给偏好页导入接收壳。
  */
 export const inspectHistoryBackup = (input: InspectHistoryBackupInput) => {
   return call<BackupContainerMode>(
@@ -710,7 +710,7 @@ export const takePendingPreferenceHighlight = async () => {
 };
 
 /**
- * 从 `.ecopastebak` 备份包导入历史和/或设置。
+ * 从 `.hawclipbak` 备份包导入历史和/或设置。
  */
 export const importHistoryBackup = async (
   input: ImportHistoryBackupInput,
