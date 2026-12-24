@@ -54,3 +54,7 @@ See [DESIGN.md](DESIGN.md), [ROADMAP.md](ROADMAP.md) and [validation notes](docs
 ## Credit & license
 
 Original upstream: [ayangweb/EcoPaste v1.1.0](https://github.com/ayangweb/EcoPaste/tree/v1.1.0), commit 175126926ea89a2165cc85def0309cd5d27e744d. Copyright 2026 ayangweb. Original code retains Apache-2.0 terms; PasteAtlas changes are also Apache-2.0. Git history and LICENSE preserve upstream attribution. Visual references were independently interpreted; trademarks are the property of their respective owners.
+
+## AI and MCP (0.3.0 candidate)
+
+On a non-sensitive text card, choose **AI**, review the complete bounded plain-text input, choose a model and action, then explicitly submit. Magpie (`http://127.0.0.1:3425/v1`) or a user-provided OpenAI-compatible HTTPS API is supported. API keys are not persisted. Results are previewed; copy is explicit. Optional [local MCP handoff](integrations/mcp/README.md) exports only the selected text to a user-chosen file for a Node 20+ stdio adapter. No history search or network listener. [Signed updates and release process](docs/release.md) - unsigned candidates cannot install updates.

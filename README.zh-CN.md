@@ -54,3 +54,7 @@ See [DESIGN.md](DESIGN.md), [ROADMAP.md](ROADMAP.md) and [validation notes](docs
 ## Credit & license
 
 Original upstream: [ayangweb/EcoPaste v1.1.0](https://github.com/ayangweb/EcoPaste/tree/v1.1.0), commit 175126926ea89a2165cc85def0309cd5d27e744d. Copyright 2026 ayangweb. Original code retains Apache-2.0 terms; PasteAtlas changes are also Apache-2.0. Git history and LICENSE preserve upstream attribution. Visual references were independently interpreted; trademarks are the property of their respective owners.
+
+## AI / MCP（0.3.0 候选）
+
+普通非敏感文本卡片点击 **AI**，确认完整预览内容后选择模型和操作。支持 Magpie（`http://127.0.0.1:3425/v1`）或自有 OpenAI 兼容 HTTPS API；密钥不持久化，结果只预览、手动复制。[本地 MCP 交接](integrations/mcp/README.md) 通过明确选择保存文件和 Node 20+ stdio 适配器使用，不自动开放历史记录或监听网络。[签名更新与发布流程](docs/release.md)：未签名候选版本不安装更新。

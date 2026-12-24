@@ -52,6 +52,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm tsc
       - run: pnpm test:theme
+      - run: node --test integrations/mcp/handoff.test.mjs
       - run: pnpm build
       - run: pnpm test:routes
       - run: rustup toolchain install 1.96.0 --profile minimal
@@ -103,4 +104,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: gh release create "$RELEASE_TAG" release-assets/* --verify-tag --draft --generate-notes --title "PasteAtlas $RELEASE_TAG"
+        run: gh release create "$RELEASE_TAG" release-assets/* integrations/mcp/pasteatlas-handoff.mjs --verify-tag --draft --generate-notes --title "PasteAtlas $RELEASE_TAG"

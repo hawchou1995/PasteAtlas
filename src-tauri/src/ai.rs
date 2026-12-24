@@ -319,6 +319,87 @@ mod tests {
         .is_err());
     }
 
+    #[tokio::test]
+    async fn selected_preview_is_scoped_and_rechecked() {
+        let pool = crate::db::test_support::memory_pool().await;
+        let id = "approved-synthetic".to_owned();
+        sqlx::query("INSERT INTO clipboard_items (id, kind, content, content_hash, search_text, platform, created_at, updated_at) VALUES (?, 'text', 'approved synthetic text', 'synthetic-hash', 'approved synthetic text', 'windows', '2026-01-01', '2026-01-01')")
+            .bind(&id).execute(&pool).await.unwrap();
+        assert_eq!(
+            selected_text(&pool, &id).await.unwrap().as_deref(),
+            Some("approved synthetic text")
+        );
+        assert!(confirmed_text(&pool, &id, "changed", Language::EnUS)
+            .await
+            .is_err());
+        assert!(selected_text(&pool, "missing").await.unwrap().is_none());
+        sqlx::query("UPDATE clipboard_items SET is_sensitive = 1 WHERE id = ?")
+            .bind(&id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            confirmed_text(&pool, &id, "approved synthetic text", Language::EnUS)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn sends_only_previewed_text_to_synthetic_loopback_api() {
+        use std::io::{BufRead, BufReader, Read};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert!(line.starts_with("POST /v1/chat/completions HTTP/"));
+            let mut content_length = 0;
+            loop {
+                line.clear();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some((key, value)) = line.split_once(':') {
+                    if key.eq_ignore_ascii_case("content-length") {
+                        content_length = value.trim().parse::<usize>().unwrap();
+                    }
+                }
+            }
+            assert!(content_length > 0 && content_length < 4096);
+            let mut body = vec![0; content_length];
+            reader.read_exact(&mut body).unwrap();
+            let payload: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(payload["model"], "synthetic-model");
+            assert_eq!(payload["messages"][1]["content"], "synthetic source");
+            assert!(payload.get("tools").is_none());
+            let response = br#"{"choices":[{"message":{"content":"synthetic result"}}]}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response.len()).unwrap();
+            stream.write_all(response).unwrap();
+        });
+        let result = complete(
+            "synthetic source",
+            AiRequest {
+                endpoint,
+                model: "synthetic-model".into(),
+                api_key: String::new(),
+                action: AiAction::Summarize,
+                prompt: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, "synthetic result");
+        server.join().unwrap();
+    }
+
     #[test]
     fn handoff_never_overwrites_and_contains_only_approved_data() {
         let dir = tempfile::tempdir().unwrap();

@@ -26,3 +26,6 @@ dist-ssr
 # Local release staging; never commit generated release config or assets.
 /src-tauri/tauri.release.generated.json
 /release-assets/
+
+# Python release-script test output
+__pycache__/

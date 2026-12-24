@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0] - Candidate
+
+- Main-panel regex rule access and group-linked rule creation.
+- Explicit, bounded AI text actions using user-supplied OpenAI-compatible API configuration; local, optional MCP handoff.
+- About-page signed update checks and optional periodic checking, reviewed multi-platform release workflow.
+- No automatic exposure of clipboard history; signing keys required for the stable updater.
+
 ## PasteAtlas 0.2.0 (2026-12-24)
 
 - Local ordered regex category rules, safe preview and disabled-rule validation.
