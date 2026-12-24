@@ -67,19 +67,48 @@ fn kind_tag(kind: ClipboardKind) -> &'static str {
 /// 命中已有记录 → 复用 [`increment_item_use_count`] 累加并刷新 `updated_at`，不插入新行；
 /// 未命中 → 调用 [`insert_item`] 插入。返回生效行 id 与是否去重。
 pub async fn upsert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<UpsertResult> {
-    if let Some(existing) = find_item_by_content_hash(pool, &item.content_hash).await? {
-        increment_item_use_count(pool, &existing.id).await?;
-        return Ok(UpsertResult {
-            id: existing.id,
-            deduplicated: true,
-        });
-    }
+    upsert_item_with_groups(pool, item, std::iter::empty()).await
+}
 
+/// Deduplicate before matching rules. Only the ID is needed, so long existing text
+/// never has to be loaded to increment its use count.
+pub async fn upsert_item_with_groups<'a>(
+    pool: &SqlitePool,
+    item: &ClipboardItem,
+    candidates: impl Iterator<Item = &'a str> + Send,
+) -> Result<UpsertResult> {
+    let existing: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM clipboard_items WHERE content_hash = ? ORDER BY created_at DESC LIMIT 1",
+    ).bind(&item.content_hash).fetch_optional(pool).await.context("find duplicate clipboard item")?;
+    if let Some(id) = existing {
+        increment_item_use_count(pool, &id).await?;
+        return Ok(UpsertResult { id, deduplicated: true });
+    }
+    if item.kind == ClipboardKind::Text && item.group_id.is_none() && !item.is_sensitive {
+        for id in candidates {
+            match sqlx::query_scalar::<_, String>("SELECT id FROM clipboard_groups WHERE id = ?")
+                .bind(id).fetch_optional(pool).await
+            {
+                Ok(Some(group)) => {
+                    let mut grouped = item.clone();
+                    grouped.group_id = Some(group);
+                    if insert_item(pool, &grouped).await.is_ok() {
+                        return Ok(UpsertResult { id: item.id.clone(), deduplicated: false });
+                    }
+                    // If the group vanished during capture, retry without the group.
+                    log::warn!("automatic category insert failed; retrying ungrouped");
+                    break;
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    log::warn!("automatic category lookup failed; saving ungrouped");
+                    break;
+                }
+            }
+        }
+    }
     insert_item(pool, item).await?;
-    Ok(UpsertResult {
-        id: item.id.clone(),
-        deduplicated: false,
-    })
+    Ok(UpsertResult { id: item.id.clone(), deduplicated: false })
 }
 
 /// 按 `content_hash` 查最近一条同内容记录（命中 `idx_clipboard_items_content_hash` 索引）。

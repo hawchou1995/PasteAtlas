@@ -27,7 +27,7 @@ use super::sound;
 use super::source::{self, FrontmostApp};
 use super::storage::ImageStore;
 use crate::db::apps::upsert_app;
-use crate::db::items::{upsert_item, UpsertResult};
+use crate::db::items::{upsert_item, upsert_item_with_groups, UpsertResult};
 use crate::db::models::{ClipboardApp, ClipboardItem};
 use crate::settings::SettingsStore;
 
@@ -140,28 +140,12 @@ pub async fn persist_and_notify(
             }
         }
     }
-    // Rules run only after ingestion/privacy checks. Existing deduplicated records and
-    // manually grouped records are never reclassified by upsert_item.
-    let rules = app
-        .try_state::<SettingsStore>()
-        .map(|store| store.category_rules());
-    let auto_group = if let Some(rules) = &rules {
-        first_existing_category_group(pool, rules.matching_groups(item)).await
+    // The repository deduplicates first, then lazily evaluates rules for new records.
+    let rules = app.try_state::<SettingsStore>().map(|store| store.category_rules());
+    let result = if let Some(rules) = &rules {
+        upsert_item_with_groups(pool, &item_to_write, rules.matching_groups(item)).await?
     } else {
-        None
-    };
-    if auto_group.is_some() {
-        item_to_write.group_id = auto_group.clone();
-    }
-    let result = match upsert_item(pool, &item_to_write).await {
-        Ok(result) => result,
-        Err(_) if auto_group.is_some() => {
-            // A category may be deleted between lookup and insert. Keep capture working.
-            log::warn!("automatic category insert failed; retrying capture without group");
-            item_to_write.group_id = None;
-            upsert_item(pool, &item_to_write).await?
-        }
-        Err(err) => return Err(err),
+        upsert_item(pool, &item_to_write).await?
     };
     sound::maybe_play_copy(app);
     if let Err(err) = app.emit(
@@ -175,28 +159,6 @@ pub async fn persist_and_notify(
         log::warn!("emit {CLIPBOARD_UPDATED_EVENT} failed: {err}");
     }
     Ok(result)
-}
-
-/// No database lookup for unmatched items. Deleted categories are skipped in rule order.
-async fn first_existing_category_group<'a>(
-    pool: &SqlitePool,
-    candidates: impl Iterator<Item = &'a str>,
-) -> Option<String> {
-    for id in candidates {
-        match sqlx::query_scalar::<_, String>("SELECT id FROM clipboard_groups WHERE id = ?")
-            .bind(id)
-            .fetch_optional(pool)
-            .await
-        {
-            Ok(Some(group)) => return Some(group),
-            Ok(None) => {}
-            Err(err) => {
-                log::warn!("clipboard category lookup failed: {err}");
-                break;
-            }
-        }
-    }
-    None
 }
 
 /// 启动监听：注册 [`WritebackGuard`] / [`ImageStore`] / [`AppIconStore`] 到 Tauri `State`
@@ -414,22 +376,22 @@ mod tests {
                 is_hidden: false, sort_order: 0, created_at: now, updated_at: now,
             }).await.unwrap();
         }
-        assert_eq!(
-            first_existing_category_group(&pool, ["deleted", "auto", "manual"].into_iter()).await.as_deref(),
-            Some("auto")
-        );
         let temp = std::env::temp_dir().join(format!("pasteatlas-category-test-{}", uuid::Uuid::new_v4()));
         let store = ImageStore::for_test(temp);
         let payload = crate::clipboard::ClipboardPayload::Text(crate::clipboard::TextPayload {
             text: "PA-123".into(), html: None, rtf: None,
         });
         let mut item = build_item(&store, &payload).unwrap().unwrap();
-        item.group_id = Some("manual".into());
-        upsert_item(&pool, &item).await.unwrap();
+        upsert_item_with_groups(&pool, &item, ["deleted", "auto", "manual"].into_iter()).await.unwrap();
         let original_id = item.id.clone();
+        let stored = find_item_by_id(&pool, &original_id).await.unwrap().unwrap();
+        assert_eq!(stored.group_id.as_deref(), Some("auto"));
+        // Explicitly move the existing record; a repeated capture must not evaluate rules.
+        sqlx::query("UPDATE clipboard_items SET group_id='manual' WHERE id=?")
+            .bind(&original_id).execute(&pool).await.unwrap();
         item.id = uuid::Uuid::new_v4().to_string();
-        item.group_id = Some("auto".into());
-        assert!(upsert_item(&pool, &item).await.unwrap().deduplicated);
+        let never_matches = std::iter::once_with(|| -> &'static str { panic!("duplicate evaluated category rules") });
+        assert!(upsert_item_with_groups(&pool, &item, never_matches).await.unwrap().deduplicated);
         let stored = find_item_by_id(&pool, &original_id).await.unwrap().unwrap();
         assert_eq!(stored.group_id.as_deref(), Some("manual"));
     }
