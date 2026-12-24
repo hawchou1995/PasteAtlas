@@ -1,4 +1,10 @@
-use std::{sync::{atomic::{AtomicBool, Ordering}, Mutex}, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
@@ -10,7 +16,8 @@ use crate::core::{AppError, Result};
 use crate::settings::{SettingsStore, Update as UpdateSettings, UpdateFrequency};
 
 const UPDATE_PROGRESS_EVENT: &str = "update://progress";
-const DEFAULT_STABLE_ENDPOINT: &str = "https://github.com/hawchou1995/PasteAtlas/releases/latest/download/latest.json";
+const DEFAULT_STABLE_ENDPOINT: &str =
+    "https://github.com/hawchou1995/PasteAtlas/releases/latest/download/latest.json";
 const AUTO_CHECK_INITIAL_DELAY_SECONDS: u64 = 8;
 const AUTO_CHECK_SETTINGS_REFRESH_SECONDS: u64 = 60 * 60;
 const AUTO_CHECK_FAILURE_RETRY_SECONDS: u64 = 60 * 60;
@@ -85,8 +92,13 @@ impl UpdateState {
     }
 
     fn begin(&self) -> Result<OperationGuard<'_>> {
-        self.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-            .map_err(|_| AppError::Other(anyhow::anyhow!("an update operation is already in progress")))?;
+        self.busy
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .map_err(|_| {
+                AppError::Other(anyhow::anyhow!(
+                    "an update operation is already in progress"
+                ))
+            })?;
         Ok(OperationGuard(&self.busy))
     }
 
@@ -161,7 +173,9 @@ impl Drop for OperationGuard<'_> {
 /// The trust root is a compile-time public key, never a runtime setting.
 /// Unsigned development/CI builds have no network updater.
 pub fn public_key() -> Option<&'static str> {
-    option_env!("PASTEATLAS_UPDATE_PUBKEY").map(str::trim).filter(|key| !key.is_empty())
+    option_env!("PASTEATLAS_UPDATE_PUBKEY")
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
 }
 
 pub fn init(app: &AppHandle) {
@@ -183,9 +197,12 @@ pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> 
     let state = app.state::<UpdateState>();
     let _operation = state.begin()?;
     let settings = app.state::<SettingsStore>().snapshot();
-    let updater = app.updater_builder()
+    let updater = app
+        .updater_builder()
         .pubkey(key)
-        .endpoints(vec![DEFAULT_STABLE_ENDPOINT.parse().context("invalid built-in update endpoint")?])
+        .endpoints(vec![DEFAULT_STABLE_ENDPOINT
+            .parse()
+            .context("invalid built-in update endpoint")?])
         .context("failed to configure update endpoint")?
         .timeout(Duration::from_secs(120))
         .build()
@@ -197,7 +214,9 @@ pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> 
         .context("failed to check for updates")?;
     if let Some(update) = found {
         if !is_release_download(&update.download_url, &update.version) {
-            return Err(AppError::Other(anyhow::anyhow!("update package is not from the PasteAtlas release channel")));
+            return Err(AppError::Other(anyhow::anyhow!(
+                "update package is not from the PasteAtlas release channel"
+            )));
         }
         let metadata = metadata_from_update(&update);
         let skipped = settings
@@ -211,12 +230,19 @@ pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> 
         } else {
             // Preserve an already verified payload only for the exact same signed artifact.
             state.with_current(|current| {
-                let bytes = current.as_mut().filter(|previous| {
-                    previous.metadata.version == metadata.version
-                        && previous.update.download_url == update.download_url
-                        && previous.update.signature == update.signature
-                }).and_then(|previous| previous.bytes.take());
-                *current = Some(PendingUpdate { update, metadata, bytes });
+                let bytes = current
+                    .as_mut()
+                    .filter(|previous| {
+                        previous.metadata.version == metadata.version
+                            && previous.update.download_url == update.download_url
+                            && previous.update.signature == update.signature
+                    })
+                    .and_then(|previous| previous.bytes.take());
+                *current = Some(PendingUpdate {
+                    update,
+                    metadata,
+                    bytes,
+                });
             });
         }
     } else {
@@ -277,6 +303,15 @@ pub fn install(app: &AppHandle, version: String) -> Result<()> {
 pub fn skip(app: &AppHandle, version: String) -> Result<AppUpdateStatus> {
     let state = app.state::<UpdateState>();
     let _operation = state.begin()?;
+    if !state.with_current(|current| {
+        current
+            .as_ref()
+            .is_some_and(|pending| pending.metadata.version == version)
+    }) {
+        return Err(AppError::Other(anyhow::anyhow!(
+            "the selected update is no longer current"
+        )));
+    }
     let patch = serde_json::json!({
         "update": {
             "skippedVersion": version,
@@ -292,7 +327,9 @@ pub fn skip(app: &AppHandle, version: String) -> Result<AppUpdateStatus> {
 }
 
 pub fn schedule_auto_check(app: &AppHandle) {
-    if public_key().is_none() { return; }
+    if public_key().is_none() {
+        return;
+    }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(AUTO_CHECK_INITIAL_DELAY_SECONDS)).await;
@@ -347,7 +384,9 @@ fn is_release_download(url: &Url, version: &str) -> bool {
         && url.password().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
-        && url.path().starts_with(&format!("/hawchou1995/PasteAtlas/releases/download/v{version}/"))
+        && url.path().starts_with(&format!(
+            "/hawchou1995/PasteAtlas/releases/download/v{version}/"
+        ))
 }
 
 fn should_auto_check(app: &AppHandle) -> bool {
@@ -500,7 +539,8 @@ mod tests {
 
     #[test]
     fn release_download_is_bound_to_repo_and_version() {
-        let valid = "https://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe";
+        let valid =
+            "https://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe";
         assert!(is_release_download(&Url::parse(valid).unwrap(), "0.3.0"));
         assert!(!is_release_download(&Url::parse(valid).unwrap(), "0.3.1"));
         for invalid in [

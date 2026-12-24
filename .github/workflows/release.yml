@@ -42,6 +42,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
+          python scripts/test-release-manifest.py
           python scripts/release-manifest.py verify-tag
           git merge-base --is-ancestor HEAD origin/main
       - uses: actions/setup-node@v4

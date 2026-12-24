@@ -6,6 +6,7 @@ import pathlib
 import re
 import shutil
 import sys
+import tomllib
 from urllib.parse import quote
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -20,6 +21,10 @@ def verify_tag():
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     if not re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", tag) or tag != "v" + version:
         raise ValueError("release tag must exactly match the stable package version")
+    cargo_version = tomllib.loads((ROOT / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    lock_versions = [package["version"] for package in tomllib.loads((ROOT / "src-tauri" / "Cargo.lock").read_text(encoding="utf-8"))["package"] if package["name"] == "PasteAtlas" and "source" not in package]
+    if cargo_version != version or lock_versions != [version]:
+        raise ValueError("package.json, Cargo.toml and Cargo.lock versions are not synchronized")
     return tag
 
 
