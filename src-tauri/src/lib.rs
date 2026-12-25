@@ -58,20 +58,22 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(
             |app_handle, argv, _cwd| {
-                if let Some(path) = backup::backup_path_from_args(&argv) {
-                    if let Err(err) = backup::emit_received_backup(
-                        app_handle,
-                        path,
-                        backup::BackupReceiveSource::OpenFile,
-                    ) {
-                        log::error!("receive backup from second instance failed: {err:?}");
-                    }
-                    return;
-                }
-
-                if let Err(err) = show_default_foreground_window(app_handle) {
-                    log::error!("show foreground window on second instance failed: {err:?}");
-                }
+                // Windows single-instance 2.4.2 calls this synchronously from WM_COPYDATA.
+                // Returning before creating/reopening WebViews avoids blocking the sender
+                // and prevents reentrant WebView creation inside the message callback.
+                let app = app_handle.clone();
+                log::info!("single-instance activation queued");
+                tauri::async_runtime::spawn(async move {
+                    static ACTIVATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+                    let _guard = ACTIVATION.lock().await;
+                    let result = if let Some(path) = backup::backup_path_from_args(&argv) {
+                        backup::emit_received_backup(&app, path, backup::BackupReceiveSource::OpenFile)
+                    } else {
+                        show_default_foreground_window(&app)
+                    };
+                    if let Err(err) = result { log::error!("single-instance activation failed: {err:?}"); }
+                    else { log::info!("single-instance activation completed"); }
+                });
             },
         ))
         .plugin(log_plugin)
