@@ -50,6 +50,7 @@ foreach ($module in @('mcp\pasteatlas-collaboration.mjs','mcp\packs.mjs')) {
     node --check (Join-Path $installDir $module)
     if ($LASTEXITCODE -ne 0) { throw "Installed MCP module failed syntax validation: $module" }
 }
+& "$PSScriptRoot/test-preference-window.ps1" -Exe (Join-Path $installDir 'PasteAtlas.exe')
 Invoke-SilentInstaller (Join-Path $installDir 'uninstall.exe')
 if (@(Get-PasteAtlasInstall).Count -ne 0 -or (Test-Path -LiteralPath (Join-Path $installDir 'PasteAtlas.exe'))) {
     throw 'Uninstall left an application entry or binary.'

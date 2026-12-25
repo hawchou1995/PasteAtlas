@@ -303,7 +303,7 @@ pub fn build_preference_window(app_handle: &AppHandle) -> Result<()> {
     .min_inner_size(960.0, 600.0)
     .center()
     .maximizable(false)
-    .skip_taskbar(true)
+    .skip_taskbar(false)
     .accept_first_mouse(true)
     .disable_drag_drop_handler()
     .visible(false);
