@@ -9,6 +9,10 @@ on:
         description: "Build and verify optional official PP-OCRv6 worker in Windows guest"
         type: boolean
         default: false
+      paddle_pinned_retest:
+        description: "Measure bilingual recognition of the exact app-pinned worker pack"
+        type: boolean
+        default: false
       paddle_lifecycle:
         description: "Verify the pinned Small pack lifecycle in disposable Windows guest"
         type: boolean
@@ -114,6 +118,7 @@ jobs:
         with:
           persist-credentials: false
       - shell: pwsh
+        if: ${{ !inputs.paddle_pinned_retest }}
         working-directory: integrations/ocr-paddle
         run: |
           rustup toolchain install nightly-2026-09-08 --profile minimal
@@ -125,15 +130,63 @@ jobs:
           cargo +nightly-2026-09-08 tree --locked | Set-Content dependency-tree.txt
           if ($LASTEXITCODE) { throw 'Dependency tree failed' }
           Get-FileHash -LiteralPath target/release/paste3000-ocr-paddle.exe -Algorithm SHA256 | ConvertTo-Json | Set-Content worker-sha256.json
+      - name: Fetch exact app-pinned candidate pack
+        if: ${{ inputs.paddle_pinned_retest }}
+        uses: actions/download-artifact@v4
+        with:
+          name: Official-PaddleOCR-worker-guest
+          run-id: 51735127987
+          github-token: ${{ github.token }}
+          path: paddle-pinned-retest
+      - name: Stage only exact verified worker and model assets
+        if: ${{ inputs.paddle_pinned_retest }}
+        shell: pwsh
+        working-directory: integrations/ocr-paddle
+        run: |
+          $archive = Resolve-Path ../../paddle-pinned-retest/paste3000-ocr-small.zip
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne '1ac1fcf6759fceac02d173b3cf72a582df3c90d4cd065db95a1c069e3767308d') { throw 'Pinned pack digest mismatch' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip=[IO.Compression.ZipFile]::OpenRead($archive)
+          $manifest=(Get-Content models.json -Raw|ConvertFrom-Json).models|Where-Object preset -eq 'small'
+          $root=Join-Path $PWD 'target/release'
+          $null=New-Item -ItemType Directory -Path (Join-Path $root 'models/small') -Force
+          try{
+            $entries=@('paste3000-ocr-paddle.exe')+@($manifest.files|ForEach-Object{'models/small/'+$_.name})
+            foreach($name in $entries){
+              $entry=@($zip.Entries|Where-Object {$_.FullName.Replace('\','/') -ceq $name})
+              if($entry.Count -ne 1){throw 'Unexpected asset inventory'}
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($entry[0], (Join-Path $root $name), $false)
+            }
+          } finally {$zip.Dispose()}
+          Get-FileHash -LiteralPath (Join-Path $root 'paste3000-ocr-paddle.exe') -Algorithm SHA256|ConvertTo-Json|Set-Content worker-sha256.json
+          Copy-Item -LiteralPath ../../paddle-pinned-retest/dependency-tree.txt -Destination dependency-tree.txt
+      - name: Try official Windows Chinese OCR language capability (guest only)
+        if: ${{ inputs.paddle_pinned_retest }}
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable guest required' }
+          $cap=Get-WindowsCapability -Online -Name 'Language.OCR~~~zh-CN~0.0.1.0'
+          if($null -eq $cap){Write-Host 'Chinese OCR feature unavailable on this runner'; exit 0}
+          if($cap.State -eq 'NotPresent'){
+            Add-WindowsCapability -Online -Name $cap.Name -ErrorAction Stop|Select-Object Online,RestartNeeded
+          }
+          Get-WindowsCapability -Online -Name $cap.Name|Select-Object Name,State
       - name: Tiny model verification unavailable
         run: Write-Host 'Tiny pack is not built or verified; no approved reachable distribution source.'
       - name: Synthetic small model inference
         shell: pwsh
         working-directory: integrations/ocr-paddle
         run: |
-          ./test-model-guest.ps1 -Preset small -Bilingual
+          if ('${{ inputs.paddle_pinned_retest }}' -eq 'true'){
+            ./test-model-guest.ps1 -Preset small -Bilingual -ExistingVerifiedPack
+          }else{
+            ./test-model-guest.ps1 -Preset small -Bilingual
+          }
           Copy-Item -LiteralPath guest-model-smoke.json -Destination guest-small.json
       - name: Verified optional plugin packs
+        if: ${{ !inputs.paddle_pinned_retest }}
         shell: pwsh
         working-directory: integrations/ocr-paddle
         run: |

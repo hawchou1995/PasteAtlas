@@ -1,4 +1,4 @@
-param([ValidateSet('tiny','small','medium')][string]$Preset='tiny',[switch]$Bilingual)
+param([ValidateSet('tiny','small','medium')][string]$Preset='tiny',[switch]$Bilingual,[switch]$ExistingVerifiedPack)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This model/inference smoke test is only allowed on a disposable GitHub-hosted Windows runner.'
@@ -11,6 +11,7 @@ if($manifest.schema -ne 1 -or $model.Count -ne 1){throw 'Unexpected trusted mani
 $model=$model[0]
 $models=Join-Path $bin 'models'
 $dest=Join-Path $models $Preset
+if(!$ExistingVerifiedPack){
 if(Test-Path -LiteralPath $dest){throw 'Expected fresh model bundle in the CI guest'}
 New-Item -ItemType Directory -Path $dest -Force|Out-Null
 
@@ -92,7 +93,18 @@ try {
         if($bundle){$bundle.Dispose()}
         if($archive -and (Test-Path -LiteralPath $archive)){Remove-Item -LiteralPath $archive}
     }
-} finally {$http.Dispose()}
+ } finally {$http.Dispose()}
+} else {
+    # Retest the exact binary and model bytes already frozen into the application.
+    $trusted=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'verified-worker-sha256.txt') -Raw).Trim()
+    if($Preset -ne 'small' -or $trusted -notmatch '^[a-f0-9]{64}$' -or
+       (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $trusted){throw 'Pinned worker digest mismatch'}
+    foreach($asset in $model.files){
+        $f=Join-Path $dest $asset.name
+        if((Get-Item -LiteralPath $f).Length -ne $asset.size -or
+          (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() -ne $asset.sha256){throw 'Pinned model digest mismatch'}
+    }
+}
 # Use only a known generated image, never a clipboard or user file.
 Add-Type -AssemblyName System.Drawing
 $img=[Drawing.Bitmap]::new(600,200)
