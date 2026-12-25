@@ -84,8 +84,6 @@ jobs:
         run: |
           rustup toolchain install nightly-2026-09-08 --profile minimal
           if ($LASTEXITCODE) { throw 'Nightly toolchain unavailable' }
-          cargo +nightly-2026-09-08 generate-lockfile
-          if ($LASTEXITCODE) { throw 'Lockfile failed' }
           cargo +nightly-2026-09-08 test --locked
           if ($LASTEXITCODE) { throw 'Worker fixture tests failed' }
           cargo +nightly-2026-09-08 build --release --locked
@@ -99,7 +97,7 @@ jobs:
         shell: pwsh
         working-directory: integrations/ocr-paddle
         run: |
-          ./test-model-guest.ps1 -Preset small
+          ./test-model-guest.ps1 -Preset small -Bilingual
           Copy-Item -LiteralPath guest-model-smoke.json -Destination guest-small.json
       - name: Verified optional plugin packs
         shell: pwsh
@@ -125,5 +123,7 @@ jobs:
             integrations/ocr-paddle/dependency-tree.txt
             integrations/ocr-paddle/worker-sha256.json
             integrations/ocr-paddle/guest-small.json
+            integrations/ocr-paddle/guest-bilingual-*.png
+            integrations/ocr-paddle/guest-bilingual-report.json
             integrations/ocr-paddle/paste3000-ocr-*.zip
           if-no-files-found: warn

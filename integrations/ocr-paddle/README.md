@@ -119,3 +119,21 @@ verifies the whole archive, reads only the three model entries and rechecks
 their individual pinned sizes and SHA-256 hashes. No Snow Shot binary or
 unrelated member is extracted or executed. CI does not build or claim a
 verified tiny pack while the original ModelScope route is unavailable.
+
+### CI-verified candidate
+
+Run 51735127987 (commit 21531735d7940861a5b3e3e4f3344572ccf93023)
+verified the three exact small assets and produced the candidate worker ZIP.
+Worker SHA-256: f8625ed1c2c535c1260eeabb49eedc1a581fe9ad93ae20c861c5361622829ca0.
+Archive SHA-256: 1ac1fcf6759fceac02d173b3cf72a582df3c90d4cd065db95a1c069e3767308d.
+The 600 × 200 English screenshot returned both expected lines in 989 ms;
+sampled peak working set was 224,735,232 bytes. This is NOT a Chinese-accuracy
+benchmark or a release. Tiny was not tested. The worker lockfile is captured
+from this exact run. A rebuilt candidate must be independently verified and
+its digest explicitly reviewed before accepting the new pack.
+
+Bilingual guest comparison uses generated Simplified Chinese and mixed text
+at normal and compact low-contrast sizes. Both engines see identical pixels.
+Reports distinguish exact line match/order, strict/whitespace-normalized CER,
+elapsed time and peak memory. WinRT language-pack availability is recorded;
+unavailable baseline means no performance or accuracy superiority claim.

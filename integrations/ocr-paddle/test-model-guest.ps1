@@ -1,4 +1,4 @@
-param([ValidateSet('tiny','small','medium')][string]$Preset='tiny')
+param([ValidateSet('tiny','small','medium')][string]$Preset='tiny',[switch]$Bilingual)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This model/inference smoke test is only allowed on a disposable GitHub-hosted Windows runner.'
@@ -115,6 +115,7 @@ function Run-Worker([byte[]]$Payload){
     $si.CreateNoWindow=$true
     $si.RedirectStandardInput=$true
     $si.RedirectStandardOutput=$true
+    $si.StandardOutputEncoding=[Text.Encoding]::UTF8
     $si.RedirectStandardError=$true
     $p=[Diagnostics.Process]::new()
     $p.StartInfo=$si
@@ -159,3 +160,4 @@ foreach($word in $result.words){
 $report=[ordered]@{preset=$Preset;scope='one synthetic English screenshot; not general OCR quality';assetBytes=($model.files|Measure-Object size -Sum).Sum;verifiedAssets=$model.files.Count;elapsedMs=$good.elapsedMs;sampledPeakPrivateBytes=$good.sampledPeakPrivateBytes;sampledPeakWorkingSetBytes=$good.sampledPeakWorkingSetBytes;result=$result}
 $report|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $PSScriptRoot 'guest-model-smoke.json') -Encoding utf8
 $report|ConvertTo-Json -Depth 8
+if($Bilingual){. (Join-Path $PSScriptRoot 'test-bilingual-guest.ps1')}
