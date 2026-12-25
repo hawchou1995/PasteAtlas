@@ -192,9 +192,18 @@ jobs:
           github-token: ${{ github.token }}
           path: storage-baseline
       - name: Download candidate from this run
+        if: ${{ !inputs.storage_recovery_replay_run }}
         uses: actions/download-artifact@v4
         with:
           name: PasteAtlas-Windows-x64-unsigned
+          path: storage-candidate
+      - name: Download exact candidate from replay run
+        if: ${{ inputs.storage_recovery_replay_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          run-id: ${{ inputs.storage_recovery_replay_run }}
+          github-token: ${{ github.token }}
           path: storage-candidate
       - shell: pwsh
         run: ./scripts/test-storage-recovery-guest.ps1 -BaselineDirectory storage-baseline -CandidateDirectory storage-candidate
