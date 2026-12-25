@@ -41,13 +41,43 @@ Invoke-Button $root 'Plugins'
 [void](Wait-For {Find-Named $root 'Not installed'} 'Not installed status')
 Invoke-Button $root 'Install ZIP pack'
 $dialog=Wait-For {Find-FileDialog} 'native Open file picker'
-$editCond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
-$edits=$dialog.FindAll([Windows.Automation.TreeScope]::Descendants,$editCond)
-$candidates=@($edits|Where-Object {$_.Current.AutomationId -eq '1001' -or $_.Current.Name -match '^File name'})
-if($candidates.Count -eq 0 -and $edits.Count -eq 1){$candidates=@($edits[0])}
-if($candidates.Count -ne 1){throw 'Exact File name input not found'}
-$value=$candidates[0].GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-$value.SetValue((Resolve-Path -LiteralPath $PackPath).Path)
+# Native file dialogs can initially expose an empty automation subtree. Poll for
+# the specific file-name combo/edit (never choose a generic search box).
+function Find-FileNameValue {
+    $elements=$dialog.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+    $matches=@()
+    foreach($el in $elements){
+        $id=$el.Current.AutomationId
+        $name=$el.Current.Name
+        $type=$el.Current.ControlType
+        if($type -ne [Windows.Automation.ControlType]::Edit -and $type -ne [Windows.Automation.ControlType]::ComboBox){continue}
+        $candidate=($id -eq '1001' -or $id -eq '1148' -or $name -match '^File name')
+        if(!$candidate){
+            $parent=[Windows.Automation.TreeWalker]::RawViewWalker.GetParent($el)
+            $candidate=$parent -and ($parent.Current.AutomationId -eq '1148' -or $parent.Current.Name -match '^File name')
+        }
+        if(!$candidate){continue}
+        $pattern=$null
+        if($el.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$pattern) -and !$pattern.Current.IsReadOnly){
+            $matches+=@(@{element=$el;value=$pattern;type=$type;id=$id})
+        }
+    }
+    $exact=@($matches|Where-Object {$_.type -eq [Windows.Automation.ControlType]::Edit})
+    if($exact.Count -eq 1){return $exact[0]}
+    if($matches.Count -eq 1){return $matches[0]}
+}
+try{
+    $fileName=Wait-For {Find-FileNameValue} 'native File name input' 45
+}catch{
+    Write-Host ('Dialog name: '+$dialog.Current.Name+' class: '+$dialog.Current.ClassName)
+    $dialog.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)|ForEach-Object{
+      if($_.Current.ControlType -in @([Windows.Automation.ControlType]::Edit,[Windows.Automation.ControlType]::ComboBox,[Windows.Automation.ControlType]::Button)){
+        Write-Host ('UIA '+$_.Current.ControlType.ProgrammaticName+' id='+$_.Current.AutomationId+' name='+$_.Current.Name)
+      }
+    }
+    throw
+}
+$fileName.value.SetValue((Resolve-Path -LiteralPath $PackPath).Path)
 Invoke-Button $dialog 'Open'
 [void](Wait-For {Find-Named $root 'Verified Small'} 'Verified Small status' 60)
 $worker=Join-Path $env:LOCALAPPDATA 'app.pasteatlas.desktop\prod\plugins\official-paddle-ocr\small\paste3000-ocr-paddle.exe'
