@@ -278,7 +278,7 @@ impl Document {
             || left < 0.0 || top < 0.0 || right > self.width as f32 || bottom > self.height as f32
             || right <= left || bottom <= top { return Err(invalid()); }
         self.bytes += text.len();
-        self.words.push(Word { text: text.to_owned(), x: left, y: top, width: right-left, height: bottom-top });
+        self.words.push(Word { text: text.to_owned(), x: left, y: top, width: right-left, height: bottom-top, tokens: Vec::new() });
         Ok(())
     }
     fn done(self) -> Result<Recognition> {

@@ -50,7 +50,7 @@ fn word(text: &Value, rect: [f32; 4], w: u32, h: u32) -> Result<Word> {
         || right > w as f32 || bottom > h as f32 || right <= left || bottom <= top {
         return Err(invalid());
     }
-    Ok(Word { text: text.to_owned(), x: left, y: top, width: right-left, height: bottom-top })
+    Ok(Word { text: text.to_owned(), x: left, y: top, width: right-left, height: bottom-top, tokens: Vec::new() })
 }
 
 fn parse(provider: OcrProvider, body: &[u8], w: u32, h: u32) -> Result<Recognition> {

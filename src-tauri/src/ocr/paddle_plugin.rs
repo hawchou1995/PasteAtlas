@@ -1,5 +1,5 @@
 //! Official optional local PaddleOCR packs. No network, arbitrary command or image paths.
-use super::{safe_text, Recognition, Word, MAX_BYTES, MAX_PIXELS, MAX_TEXT, MAX_WORDS};
+use super::{safe_text, Recognition, TokenBox, Word, MAX_BYTES, MAX_PIXELS, MAX_TEXT, MAX_WORDS};
 use crate::core::{paths::bootstrap_dir, AppError, Result};
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,7 @@ use zip::ZipArchive;
 const WORKER: &str = "paste3000-ocr-paddle.exe";
 const MANIFEST: &str = include_str!("../../../integrations/ocr-paddle/models.json");
 const WORKER_DIGEST: &str = include_str!("../../../integrations/ocr-paddle/verified-worker-sha256.txt");
+const TOKEN_WORKER_DIGEST: &str = include_str!("../../../integrations/ocr-paddle/verified-token-worker-sha256.txt");
 const PLUGIN: &str = "official-paddle-ocr";
 const MAX_ZIP: u64 = 96 * 1024 * 1024;
 const MAX_WORKER: u64 = 64 * 1024 * 1024;
@@ -81,14 +82,26 @@ fn fail(message: &str) -> AppError {
 fn invalid() -> AppError {
     fail("Invalid or changed official PaddleOCR pack")
 }
-fn trusted_digest() -> Option<&'static str> {
-    let s = WORKER_DIGEST.trim();
+fn platform_digest(value: &'static str) -> Option<&'static str> {
+    let s = value.trim();
     (cfg!(all(target_os = "windows", target_arch = "x86_64"))
         && s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
         && s.bytes().any(|b| b != b'0')).then_some(s)
 }
-fn require_digest() -> Result<&'static str> {
-    trusted_digest().ok_or_else(|| fail("PaddleOCR worker is not verified for this version/platform"))
+// The capability belongs to the executable hash, not an untrusted ZIP or response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkerKind {
+    Legacy,
+    TokenGeometry,
+}
+fn worker_kind(hash: &str) -> Option<WorkerKind> {
+    if platform_digest(WORKER_DIGEST) == Some(hash) { Some(WorkerKind::Legacy) }
+    else if platform_digest(TOKEN_WORKER_DIGEST) == Some(hash) { Some(WorkerKind::TokenGeometry) }
+    else { None }
+}
+fn require_verified_platform() -> Result<()> {
+    if platform_digest(WORKER_DIGEST).is_some() && platform_digest(TOKEN_WORKER_DIGEST).is_some() { Ok(()) }
+    else { Err(fail("PaddleOCR worker is not verified for this version/platform")) }
 }
 fn lock() -> Result<MutexGuard<'static, ()>> {
     LOCK.try_lock().map_err(|_| fail("PaddleOCR installation or recognition is busy"))
@@ -250,8 +263,8 @@ fn sha_stream(mut reader: impl Read, mut writer: impl Write, limit: u64, exact: 
     Ok(digest.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().concat())
 }
 
-fn stage_pack<R: Read + Seek>(mut archive: ZipArchive<R>, root: &Path, digest: &str) -> Result<PaddlePreset> {
-    let (preset, expected, entries) = inspect(&mut archive, digest)?;
+fn stage_pack<R: Read + Seek>(mut archive: ZipArchive<R>, root: &Path, accept_worker: impl Fn(&str) -> bool) -> Result<PaddlePreset> {
+    let (preset, expected, entries) = inspect(&mut archive, "")?;
     let dest = root.join(preset.name());
     if maybe_meta(&dest)?.is_some() {
         return Err(fail("PaddleOCR preset already exists; uninstall it before replacing"));
@@ -264,7 +277,10 @@ fn stage_pack<R: Read + Seek>(mut archive: ZipArchive<R>, root: &Path, digest: &
         let parent = path.parent().ok_or_else(invalid)?;
         fs::create_dir_all(parent).map_err(|_| invalid())?;
         let mut output = OpenOptions::new().create_new(true).write(true).open(path).map_err(|_| invalid())?;
-        if sha_stream(&mut input, &mut output, member.limit, meta.size)? != member.sha256 { return Err(invalid()); }
+        let hash = sha_stream(&mut input, &mut output, member.limit, meta.size)?;
+        if if member.name == WORKER { !accept_worker(&hash) } else { hash != member.sha256 } {
+            return Err(invalid());
+        }
         output.sync_all().map_err(|_| invalid())?;
     }
     // No arbitrary ZIP extraction, no replacement, and only verified bytes are published.
@@ -320,31 +336,35 @@ fn verify_shape(dir: &Path, preset: PaddlePreset, expected: &[Member]) -> Result
     Ok(())
 }
 
-fn verify_installed(dir: &Path, preset: PaddlePreset, digest: &str) -> Result<Vec<File>> {
+fn verify_installed(dir: &Path, preset: PaddlePreset) -> Result<(WorkerKind, Vec<File>)> {
     if !checked_dirs(dir, false)? { return Err(invalid()); }
-    let expected = manifest_members(preset, digest)?;
+    let expected = manifest_members(preset, "")?;
     verify_shape(dir, preset, &expected)?;
     let mut locks = Vec::new();
+    let mut kind = None;
     for member in &expected {
         let mut f = open_read_locked(&dir.join(&member.name))?;
         let len = f.metadata().map_err(|_| invalid())?.len();
-        if len == 0 || len > member.limit || member.exact_size.is_some_and(|n| n != len)
-            || sha_stream(&mut f, io::sink(), member.limit, len)? != member.sha256 { return Err(invalid()); }
+        if len == 0 || len > member.limit || member.exact_size.is_some_and(|n| n != len) {
+            return Err(invalid());
+        }
+        let hash = sha_stream(&mut f, io::sink(), member.limit, len)?;
+        if member.name == WORKER { kind = Some(worker_kind(&hash).ok_or_else(invalid)?); }
+        else if hash != member.sha256 { return Err(invalid()); }
         locks.push(f);
     }
-    Ok(locks)
+    Ok((kind.ok_or_else(invalid)?, locks))
 }
 
 fn inspect_status(root: &Path) -> Result<PaddleStatus> {
     let _guard = lock()?;
-    let digest = trusted_digest();
-    let mut status = PaddleStatus { trusted: digest.is_some(), installed_presets: Vec::new(), present_presets: Vec::new() };
+    let mut status = PaddleStatus { trusted: require_verified_platform().is_ok(), installed_presets: Vec::new(), present_presets: Vec::new() };
     if !checked_dirs(root, false)? { return Ok(status); }
     for preset in PaddlePreset::ALL {
         let path = root.join(preset.name());
         if maybe_meta(&path)?.is_some() {
             status.present_presets.push(preset);
-            if digest.is_some_and(|d| verify_installed(&path, preset, d).is_ok()) {
+            if status.trusted && verify_installed(&path, preset).is_ok() {
                 status.installed_presets.push(preset);
             }
         }
@@ -358,7 +378,7 @@ pub(crate) async fn status(app: &AppHandle) -> Result<PaddleStatus> {
 }
 
 pub(crate) async fn install(app: AppHandle) -> Result<Option<PaddlePreset>> {
-    let digest = require_digest()?;
+    require_verified_platform()?;
     let root = plugin_root(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = lock()?;
@@ -370,11 +390,11 @@ pub(crate) async fn install(app: AppHandle) -> Result<Option<PaddlePreset>> {
         if size == 0 || size > MAX_ZIP { return Err(invalid()); }
         preflight_zip(&mut f, size)?;
         let mut archive = ZipArchive::new(f).map_err(|_| invalid())?;
-        if inspect(&mut archive, digest)?.0 != PaddlePreset::Small {
+        if inspect(&mut archive, "")?.0 != PaddlePreset::Small {
             return Err(fail("Only the verified Small model pack is supported in this version"));
         }
         checked_dirs(&root, true)?;
-        stage_pack(archive, &root, digest).map(Some)
+        stage_pack(archive, &root, |hash| worker_kind(hash).is_some()).map(Some)
     }).await.map_err(|_| invalid())?
 }
 
@@ -420,6 +440,13 @@ pub(crate) async fn uninstall(app: AppHandle, preset: PaddlePreset) -> Result<bo
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WorkerToken {
+    text: String,
+    score: f32,
+    points: [[f32; 2]; 4],
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WorkerWord {
     text: String,
     x: f32,
@@ -427,6 +454,8 @@ struct WorkerWord {
     width: f32,
     height: f32,
     confidence: f32,
+    #[serde(default)]
+    tokens: Option<Vec<WorkerToken>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -436,12 +465,24 @@ struct WorkerResponse {
     width: u32,
     height: u32,
     words: Vec<WorkerWord>,
+    #[serde(default)]
+    token_geometry: Option<String>,
 }
+#[cfg(test)]
 fn parse_response(bytes: &[u8], width: u32, height: u32) -> Result<Recognition> {
+    parse_response_mode(bytes,width,height,false)
+}
+fn parse_response_mode(bytes: &[u8], width: u32, height: u32, capture_tokens: bool) -> Result<Recognition> {
     if bytes.len() > MAX_OUT { return Err(invalid()); }
     let response: WorkerResponse = serde_json::from_slice(bytes).map_err(|_| invalid())?;
     if response.version != 1 || response.width != width || response.height != height
         || response.words.len() > MAX_WORDS || !safe_text(&response.text) { return Err(invalid()); }
+    let allow_tokens = match (capture_tokens, response.token_geometry.as_deref()) {
+        (false, None) | (true, Some("line-fallback")) => false,
+        (true, Some("ctc-estimate")) => true,
+        _ => return Err(invalid()),
+    };
+    let mut token_total = 0usize;
     let mut combined = String::new();
     let mut words = Vec::new();
     for w in response.words {
@@ -455,7 +496,35 @@ fn parse_response(bytes: &[u8], width: u32, height: u32) -> Result<Recognition> 
         if combined.len().saturating_add(w.text.len()).saturating_add(1) > MAX_TEXT { return Err(invalid()); }
         if !combined.is_empty() { combined.push('\n'); }
         combined.push_str(&w.text);
-        words.push(Word { text: w.text, x: w.x, y: w.y, width: w.width, height: w.height });
+        let mut tokens = Vec::new();
+        if let Some(raw) = w.tokens {
+            if !allow_tokens || raw.is_empty() || raw.len() > 4096usize.saturating_sub(token_total) {
+                return Err(invalid());
+            }
+            token_total += raw.len();
+            let mut token_text = String::new();
+            for t in raw {
+                if t.text.is_empty() || t.text.len() > 64 || t.text.chars().any(char::is_control)
+                    || !t.score.is_finite() || !(0.0..=1.0).contains(&t.score)
+                    || t.points.iter().any(|p| !p[0].is_finite() || !p[1].is_finite()
+                        || p[0] < 0.0 || p[1] < 0.0 || p[0] > width as f32 || p[1] > height as f32)
+                    || token_text.len().saturating_add(t.text.len()) > w.text.len() {
+                    return Err(invalid());
+                }
+                // Reject collapsed or non-convex quads (including crossed edges).
+                let mut sign = 0.0f32;
+                for i in 0..4 {
+                    let (a,b,c) = (t.points[i], t.points[(i+1)%4], t.points[(i+2)%4]);
+                    let cross = (b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);
+                    if cross.abs() <= 0.0001 || (sign != 0.0 && cross.signum() != sign) { return Err(invalid()); }
+                    sign = cross.signum();
+                }
+                token_text.push_str(&t.text);
+                tokens.push(TokenBox { text: t.text, points: t.points });
+            }
+            if token_text != w.text { return Err(invalid()); }
+        }
+        words.push(Word { text: w.text, x: w.x, y: w.y, width: w.width, height: w.height, tokens });
     }
     if combined != response.text || !safe_text(&combined) { return Err(invalid()); }
     Ok(Recognition { text: combined, width, height, words })
@@ -470,21 +539,28 @@ impl Drop for KillChild {
 
 /// Call from spawn_blocking after the host has reviewed the exact selected image.
 /// Bounded one-shot subprocess, with no shell, URL, customer-controlled path or inherited stdin.
-pub(super) fn recognize(app: &AppHandle, preset: PaddlePreset, png: Vec<u8>) -> Result<Recognition> {
-    recognize_at(&plugin_root(app)?, preset, png)
+pub(super) fn recognize(app: &AppHandle, preset: PaddlePreset, png: Vec<u8>, capture_tokens: bool) -> Result<Recognition> {
+    recognize_at_mode(&plugin_root(app)?, preset, png, capture_tokens)
 }
 
+#[cfg(test)]
 fn recognize_at(plugin_dir: &Path, preset: PaddlePreset, png: Vec<u8>) -> Result<Recognition> {
-    let digest = require_digest()?;
+    recognize_at_mode(plugin_dir, preset, png, false)
+}
+fn recognize_at_mode(plugin_dir: &Path, preset: PaddlePreset, png: Vec<u8>, capture_tokens: bool) -> Result<Recognition> {
+    require_verified_platform()?;
     let _guard = lock()?;
     if png.len() > MAX_BYTES || !png.starts_with(b"\x89PNG\r\n\x1a\n") { return Err(invalid()); }
     let (w, h) = image::ImageReader::with_format(Cursor::new(&png), image::ImageFormat::Png)
         .into_dimensions().map_err(|_| invalid())?;
     if w == 0 || h == 0 || w > 4096 || h > 4096 || u64::from(w) * u64::from(h) > MAX_PIXELS { return Err(invalid()); }
     let root = plugin_dir.join(preset.name());
-    let _asset_locks = verify_installed(&root, preset, digest)?;
+    let (kind, _asset_locks) = verify_installed(&root, preset)?;
+    let capture_tokens = capture_tokens && kind == WorkerKind::TokenGeometry;
     let mut command = Command::new(root.join(WORKER));
-    command.arg(preset.name()).current_dir(&root).env_clear()
+    command.arg(preset.name());
+    if capture_tokens { command.arg("--token-geometry"); }
+    command.current_dir(&root).env_clear()
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -523,7 +599,7 @@ fn recognize_at(plugin_dir: &Path, preset: PaddlePreset, png: Vec<u8>) -> Result
     let time_left = || TIMEOUT.saturating_sub(start.elapsed());
     input_rx.recv_timeout(time_left()).map_err(|_| invalid())?.map_err(|_| invalid())?;
     let bytes = output_rx.recv_timeout(time_left()).map_err(|_| invalid())?.map_err(|_| invalid())?;
-    parse_response(&bytes, w, h)
+    parse_response_mode(&bytes, w, h, capture_tokens)
 }
 
 #[cfg(test)]
@@ -554,14 +630,24 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let plugin = tmp.path().join("plugin");
         fs::create_dir(&plugin).unwrap();
-        let digest = require_digest().unwrap();
-        assert_eq!(stage_pack(ZipArchive::new(file).unwrap(), &plugin, digest).unwrap(), PaddlePreset::Small);
+        let expected = if std::env::var("PASTE3000_TEST_PADDLE_TOKEN_PACK").as_deref() == Ok("1") { WorkerKind::TokenGeometry } else { WorkerKind::Legacy };
+        assert_eq!(stage_pack(ZipArchive::new(file).unwrap(), &plugin, |hash| worker_kind(hash) == Some(expected)).unwrap(), PaddlePreset::Small);
         assert_eq!(inspect_status(&plugin).unwrap().installed_presets, vec![PaddlePreset::Small]);
         let png = fs::read(fixture).unwrap();
-        for _ in 0..2 {
-            let result = recognize_at(&plugin, PaddlePreset::Small, png.clone()).unwrap();
+        for capture in [false,true] {
+            let result = recognize_at_mode(&plugin, PaddlePreset::Small, png.clone(),capture).unwrap();
             let text = result.text.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase();
             assert!(text.contains("SAMPLE 42") && text.contains("NAME BOX"), "{text}");
+            let has_tokens=result.words.iter().any(|w| !w.tokens.is_empty());
+            assert_eq!(has_tokens,capture && expected == WorkerKind::TokenGeometry);
+            if has_tokens {
+                let spans=super::super::image_selection_spans(&result).unwrap();
+                assert!(spans.iter().any(|s| s.token_geometry), "fixture has no usable horizontal token geometry");
+                let model=super::super::selection_model(&spans,result.width,result.height,super::super::OcrProvider::PaddleV6).unwrap();
+                let last=spans.len()-1;
+                let selected=model.select(paste3000_core::image_text::TextAnchor{span:0,boundary:0},paste3000_core::image_text::TextAnchor{span:last,boundary:model.span_grapheme_count(last).unwrap()}).unwrap();
+                assert!(selected.text.contains("SAMPLE 42") && selected.text.contains("NAME BOX"));
+            }
         }
         assert!(recognize_at(&plugin, PaddlePreset::Small, vec![1, 2, 3]).is_err());
         assert!(uninstall_owned(&plugin, PaddlePreset::Small).unwrap());
@@ -650,8 +736,20 @@ mod tests {
         preflight_zip(&mut cursor, length).unwrap();
         let archive = ZipArchive::new(cursor).unwrap();
         let tmp = tempfile::tempdir().unwrap();
-        assert!(stage_pack(archive, tmp.path(), &worker_sha).is_err());
+        assert!(stage_pack(archive, tmp.path(), |hash| hash == worker_sha).is_err());
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(),0);
+    }
+    #[test]
+    fn token_mode_requires_matching_text_and_bounded_convex_geometry() {
+        let raw = r#"{"version":1,"text":"AB","width":20,"height":30,"words":[{"text":"AB","x":0,"y":0,"width":18,"height":12,"confidence":0.9,"tokens":[{"text":"A","score":0.9,"points":[[0,0],[4,0],[4,12],[0,12]]},{"text":"B","score":0.8,"points":[[4,0],[18,0],[18,12],[4,12]]}]}],"token_geometry":"ctc-estimate"}"#;
+        assert!(parse_response(raw.as_bytes(),20,30).is_err());
+        let valid=parse_response_mode(raw.as_bytes(),20,30,true).unwrap();
+        assert_eq!(valid.words[0].tokens.len(),2);
+        for bad in [raw.replace(r#""text":"B""#,r#""text":"C""#), raw.replace("[18,12]","[21,12]"), raw.replace("[4,12]","[0,0]"),raw.replace("ctc-estimate","line-fallback"),raw.replace("ctc-estimate","unknown"), raw.replace("0.8","1.8")] {
+            assert!(parse_response_mode(bad.as_bytes(),20,30,true).is_err());
+        }
+        let legacy=br#"{"version":1,"text":"AB","width":20,"height":30,"words":[{"text":"AB","x":0,"y":0,"width":18,"height":12,"confidence":0.9}]}"#;
+        assert!(parse_response_mode(legacy,20,30,true).is_err());
     }
     #[test]
     fn strict_worker_response_geometry_and_text() {

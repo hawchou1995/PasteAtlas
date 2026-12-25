@@ -385,7 +385,7 @@ export const recognizeClipboardImage = async (id: string, regenerate = false, pr
 };
 export interface ImageTextRect { x: number; y: number; width: number; height: number }
 export interface ImageTextSpan extends ImageTextRect { text: string; separator: string; graphemeCount: number }
-export interface ImageTextPayload { sessionId: string; id: string; contentHash: string; imagePath: string; width: number; height: number; precision: "line" | "word"; spans: ImageTextSpan[] }
+export interface ImageTextPayload { sessionId: string; id: string; contentHash: string; imagePath: string; width: number; height: number; precision: "line" | "word" | "token" | "mixed"; spans: ImageTextSpan[] }
 export interface ImageTextAnchor { span: number; boundary: number }
 export interface ImageTextSelection { text: string; rects: ImageTextRect[] }
 // Keep ephemeral OCR text out of command logging. The dialog handles actionable errors.

@@ -53,7 +53,9 @@ impl ImageTransform {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GeometryPrecision { Line, Word }
+pub enum GeometryPrecision { Line, Word, TokenEstimate }
+
+pub fn grapheme_count(text: &str) -> usize { text.graphemes(true).count() }
 
 #[derive(Debug, Clone)]
 pub struct TextSpan {

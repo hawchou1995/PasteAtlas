@@ -25,12 +25,16 @@ static PENDING: AtomicUsize = AtomicUsize::new(0);
 static SERIAL: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 #[derive(Clone)]
+struct TokenBox { text: String, points: [[f32; 2];4] }
+
+#[derive(Clone)]
 struct Word {
     text: String,
     x: f32,
     y: f32,
     width: f32,
     height: f32,
+    tokens: Vec<TokenBox>,
 }
 
 const MAX_HTML: usize = 512 * 1024;
@@ -202,7 +206,7 @@ pub fn enqueue(app: &AppHandle, id: String) {
     tauri::async_runtime::spawn(async move {
         // Give capture/UI a head start. The bounded queue is single flight.
         tokio::time::sleep(Duration::from_millis(350)).await;
-        let _ = run(app, id, reservation, false, false, false, None).await;
+        let _ = run(app, id, reservation, false, false, false, false, None).await;
     });
 }
 
@@ -216,7 +220,7 @@ pub async fn recognize(app: AppHandle, id: String, regenerate: bool, requested: 
         let _reservation = reservation;
         return Ok(file_image::run(app, item).await?.0.text);
     }
-    Ok(run(app, id, reservation, false, true, regenerate, requested).await?.0.text)
+    Ok(run(app, id, reservation, false, true, regenerate, false, requested).await?.0.text)
 }
 
 /// Re-recognize only after the user requests geometry. Cached searchable text stays intact.
@@ -231,7 +235,7 @@ pub(crate) async fn recognize_layout(app: AppHandle, id: String, requested: Opti
         let (document, digest) = file_image::run(app, item).await?;
         return Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: Some(digest), cloud_provider: None });
     }
-    let (document, content_hash) = run(app, id, reservation, true, true, false, requested).await?;
+    let (document, content_hash) = run(app, id, reservation, true, true, false, false, requested).await?;
     Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: None, cloud_provider: None })
 }
 
@@ -245,6 +249,8 @@ pub struct ImageSelectionSpan {
     height: f64,
     separator: &'static str,
     grapheme_count: usize,
+    #[serde(skip)]
+    token_geometry: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -260,6 +266,33 @@ pub struct ImageSelectionPayload {
     spans: Vec<ImageSelectionSpan>,
 }
 
+// AABB selection is supported for horizontal left-to-right token quads only.
+fn horizontal_tokens(word: &Word, width: u32, height: u32) -> Option<Vec<(&str, paste3000_core::image_text::PixelRect)>> {
+    use paste3000_core::image_text::{grapheme_count, PixelRect};
+    if word.tokens.is_empty() || word.text.chars().any(|c| matches!(c as u32, 0x0590..=0x08ff | 0xfb1d..=0xfdff | 0xfe70..=0xfeff | 0x10800..=0x10fff | 0x1e800..=0x1eeff)) {
+        return None;
+    }
+    if word.tokens.iter().map(|t| grapheme_count(&t.text)).sum::<usize>() != grapheme_count(&word.text) { return None; }
+    let mut result = Vec::with_capacity(word.tokens.len());
+    let mut right = 0.0f64;
+    for t in &word.tokens {
+        let [a,b,c,d] = t.points;
+        let height_est = (c[1]-b[1]).min(d[1]-a[1]);
+        if height_est <= 0.0 || b[0] <= a[0] || c[0] <= d[0]
+            || (b[1]-a[1]).abs().max((c[1]-d[1]).abs()) > height_est*0.20
+            || (d[0]-a[0]).abs().max((c[0]-b[0]).abs()) > height_est*0.20 {
+            return None;
+        }
+        let (mut x,mut y,mut end_x,mut end_y) = (f32::INFINITY,f32::INFINITY,f32::NEG_INFINITY,f32::NEG_INFINITY);
+        for [px,py] in t.points { x=x.min(px); y=y.min(py); end_x=end_x.max(px); end_y=end_y.max(py); }
+        let rect=PixelRect::new(x.into(),y.into(),(end_x-x).into(),(end_y-y).into(),width.into(),height.into())?;
+        if rect.x() + 0.5 < right { return None; }
+        right=rect.x()+rect.width();
+        result.push((t.text.as_str(),rect));
+    }
+    Some(result)
+}
+
 fn image_selection_spans(document: &Recognition) -> Result<Vec<ImageSelectionSpan>> {
     use paste3000_core::image_text::PixelRect;
     let (width, height) = (document.width, document.height);
@@ -269,6 +302,7 @@ fn image_selection_spans(document: &Recognition) -> Result<Vec<ImageSelectionSpa
         || !safe_text(&document.text) { return Err(invalid()); }
     let mut spans = Vec::new();
     let mut joined = String::new();
+    let mut remaining_extra = MAX_WORDS.saturating_sub(document.words.len());
     for row in ordered_rows(&document.words) {
         for (i, word) in row.iter().enumerate() {
             let separator = if spans.is_empty() { "" } else if i == 0 { "\n" }
@@ -278,7 +312,15 @@ fn image_selection_spans(document: &Recognition) -> Result<Vec<ImageSelectionSpa
             if joined.len().saturating_add(text.len()).saturating_add(separator.len()) > MAX_TEXT { return Err(invalid()); }
             joined.push_str(separator);
             joined.push_str(&text);
-            spans.push(ImageSelectionSpan { text, x: rect.x(), y: rect.y(), width: rect.width(), height: rect.height(), separator, grapheme_count: 0 });
+            if let Some(tokens) = horizontal_tokens(word,width,height)
+                .filter(|tokens| tokens.len().saturating_sub(1) <= remaining_extra) {
+                remaining_extra -= tokens.len().saturating_sub(1);
+                for (i, (text, rect)) in tokens.into_iter().enumerate() {
+                    spans.push(ImageSelectionSpan { text: text.to_owned(), x: rect.x(), y: rect.y(), width: rect.width(), height: rect.height(), separator: if i == 0 { separator } else { "" }, grapheme_count: 0, token_geometry: true });
+                }
+            } else {
+                spans.push(ImageSelectionSpan { text, x: rect.x(), y: rect.y(), width: rect.width(), height: rect.height(), separator, grapheme_count: 0, token_geometry: false });
+            }
         }
     }
     if !safe_text(&joined) { return Err(invalid()); }
@@ -298,8 +340,8 @@ static IMAGE_SELECTION: std::sync::Mutex<Option<SelectionSession>> = std::sync::
 fn selection_unavailable() -> AppError { AppError::Clipboard("Image text selection expired or unavailable".into()) }
 fn selection_model(spans: &[ImageSelectionSpan], width: u32, height: u32, provider: OcrProvider) -> Result<SelectionModel> {
     use paste3000_core::image_text::{GeometryPrecision, PixelRect, SpanSeparator, TextSpan};
-    let precision = if provider == OcrProvider::PaddleV6 { GeometryPrecision::Line } else { GeometryPrecision::Word };
     let entries = spans.iter().map(|span| {
+        let precision = if span.token_geometry { GeometryPrecision::TokenEstimate } else if provider == OcrProvider::PaddleV6 { GeometryPrecision::Line } else { GeometryPrecision::Word };
         let separator = match span.separator { " " => SpanSeparator::Space, "\t" => SpanSeparator::Tab, "\n" => SpanSeparator::Newline, _ => SpanSeparator::None };
         let rect = PixelRect::new(span.x, span.y, span.width, span.height, width.into(), height.into()).ok_or_else(selection_unavailable)?;
         let span = TextSpan::new(&span.text, rect, precision, None).ok_or_else(selection_unavailable)?;
@@ -341,11 +383,14 @@ pub(crate) async fn recognize_image_selection(app: AppHandle, id: String, conten
     validate_layout_source(&app, &id, &content_hash).await?;
     *IMAGE_SELECTION.lock().map_err(|_| selection_unavailable())? = None;
     let reservation = Reservation::new()?;
-    let (document, actual_hash) = run(app.clone(), id.clone(), reservation, true, true, false, Some(provider)).await?;
+    let (document, actual_hash) = run(app.clone(), id.clone(), reservation, true, true, false, true, Some(provider)).await?;
     if actual_hash != content_hash { return Err(AppError::Clipboard("OCR image changed".into())); }
     validate_layout_source(&app, &id, &content_hash).await?;
     let mut spans = image_selection_spans(&document)?;
-    let precision = if provider == OcrProvider::PaddleV6 { "line" } else { "word" };
+    let precision = if provider != OcrProvider::PaddleV6 { "word" }
+        else if spans.iter().all(|s| s.token_geometry) { "token" }
+        else if spans.iter().any(|s| s.token_geometry) { "mixed" }
+        else { "line" };
     let pool = app.state::<DatabaseState>().pool().await;
     let item = find_item_by_id(&pool, &id).await?
         .filter(|item| item.kind == ClipboardKind::Image && !item.is_sensitive && item.content_hash == content_hash)
@@ -391,7 +436,7 @@ fn active_provider(configured: OcrProvider, manual: bool) -> OcrProvider {
     if manual { configured } else { OcrProvider::Native }
 }
 
-async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool, manual: bool, regenerate: bool, requested: Option<OcrProvider>) -> Result<(Recognition, String)> {
+async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool, manual: bool, regenerate: bool, capture_tokens: bool, requested: Option<OcrProvider>) -> Result<(Recognition, String)> {
     // Read only scalar settings; do not clone the full profile on every image.
     let (provider, port, language) = app.state::<SettingsStore>().with_current(|settings| {
         let capture = &settings.clipboard.capture;
@@ -467,7 +512,7 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
         if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
         let worker_app = app.clone();
         tauri::async_runtime::spawn_blocking(move ||
-            paddle_plugin::recognize(&worker_app, paddle_plugin::PaddlePreset::Small, verified_bytes(&path, &hash)?))
+            paddle_plugin::recognize(&worker_app, paddle_plugin::PaddlePreset::Small, verified_bytes(&path, &hash)?, capture_tokens))
             .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??
     } else {
         validate_layout_source(&app, &id, &item.content_hash).await?;
@@ -582,7 +627,7 @@ fn engine_format(bytes: &[u8], format: image::ImageFormat) -> Result<Recognition
         for word in line.Words().map_err(err)? {
             if words.len() >= MAX_WORDS { return Err(AppError::Clipboard("OCR result is too large".into())); }
             let rect = word.BoundingRect().map_err(err)?;
-            words.push(Word { text: word.Text().map_err(err)?.to_string(), x: rect.X, y: rect.Y, width: rect.Width, height: rect.Height });
+            words.push(Word { text: word.Text().map_err(err)?.to_string(), x: rect.X, y: rect.Y, width: rect.Width, height: rect.Height, tokens: Vec::new() });
         }
     }
     let text = layout(&words);
@@ -592,7 +637,29 @@ fn engine_format(bytes: &[u8], format: image::ImageFormat) -> Result<Recognition
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn word(text: &str, x: f32, y: f32) -> Word { Word {text:text.into(),x,y,width:20.0,height:12.0} }
+    fn word(text: &str, x: f32, y: f32) -> Word { Word {text:text.into(),x,y,width:20.0,height:12.0,tokens:Vec::new()} }
+    #[test]
+    fn token_geometry_preserves_unequal_widths_and_falls_back_for_rotation() {
+        let mut first = word("ABC",0.,0.);
+        first.tokens=vec![
+            TokenBox{text:"A".into(),points:[[0.,0.],[3.,0.],[3.,12.],[0.,12.]]},
+            TokenBox{text:"BC".into(),points:[[3.,0.],[20.,0.],[20.,12.],[3.,12.]]},
+        ];
+        let mut doc=Recognition{text:"ABC".into(),width:100,height:100,words:vec![first]};
+        let spans=image_selection_spans(&doc).unwrap();
+        assert_eq!(spans.len(),2);
+        assert_eq!(spans[0].width,3.);
+        assert_eq!(spans[1].width,17.);
+        assert_eq!(spans[1].separator,"");
+        let model=selection_model(&spans,100,100,OcrProvider::PaddleV6).unwrap();
+        use paste3000_core::image_text::TextAnchor;
+        let sel=model.select(TextAnchor{span:0,boundary:1},TextAnchor{span:1,boundary:2}).unwrap();
+        assert_eq!(sel.text,"BC");
+        doc.words[0].tokens[1].points=[[3.,0.],[20.,8.],[20.,20.],[3.,12.]];
+        let spans=image_selection_spans(&doc).unwrap();
+        assert_eq!(spans.len(),1);
+        assert!(!spans[0].token_geometry);
+    }
     #[test]
     fn image_selection_preserves_reading_order_and_separators() {
         let document = Recognition { text: "Name Qty Box 2".into(), width: 200, height: 100,

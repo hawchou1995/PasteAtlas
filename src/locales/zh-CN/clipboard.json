@@ -119,7 +119,9 @@
     "imageSelectionFailed": "无法打开原图选字，图片、本地引擎或会话可能已失效。请重新识别。",
     "geometry": {
       "line": "行级",
-      "word": "词级"
+      "word": "词级",
+      "token": "估算字符",
+      "mixed": "字符与行混合"
     },
     "zoomIn": "放大",
     "zoomOut": "缩小",

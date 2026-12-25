@@ -119,7 +119,9 @@
     "imageSelectionFailed": "Could not open image text selection. The source, local OCR engine or session may be unavailable. Recognize again to retry.",
     "geometry": {
       "line": "Line",
-      "word": "Word"
+      "word": "Word",
+      "token": "Estimated token",
+      "mixed": "Token and line"
     },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
