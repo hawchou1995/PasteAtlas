@@ -9,6 +9,10 @@ on:
         description: "Browser fixture for image selection with mocked IPC in hosted guest"
         type: boolean
         default: false
+      image_selection_host_fixture:
+        description: "Browser QA with previously verified exact guest OCR selection artifact"
+        type: boolean
+        default: false
       paddle_ui:
         description: "Verify actual Preferences install and uninstall using the pinned candidate installer"
         type: boolean
@@ -318,7 +322,17 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/paste3000-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
           node "$RUNNER_TEMP/paste3000-browser/node_modules/playwright/cli.js" install --with-deps chromium
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/paste3000-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
-      - run: node scripts/test-image-selection-ui.mjs
+      - uses: actions/download-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.image_selection_host_fixture }}
+        with:
+          name: Paste3000-host-image-selection-fixture
+          run-id: 51750171965
+          github-token: ${{ github.token }}
+          path: image-selection-host-input
+      - name: Run image selection fixture
+        env:
+          PASTE3000_HOST_SELECTION_FIXTURE: ${{ inputs.image_selection_host_fixture && 'image-selection-host-input' || '' }}
+        run: node scripts/test-image-selection-ui.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

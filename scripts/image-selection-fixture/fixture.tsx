@@ -12,7 +12,9 @@ import { industrialToken } from "../../src/styles/industrialTheme";
 import "virtual:uno.css";
 import "../../src/styles/global.scss";
 
-const spans = [
+import type { ImageTextPayload } from "../../src/commands";
+
+const defaultSpans = [
   {
     graphemeCount: 3,
     height: 32,
@@ -32,6 +34,10 @@ const spans = [
     y: 100,
   },
 ];
+const hostGeometry = (window as Window & {
+  hostImageSelectionGeometry?: Pick<ImageTextPayload, "width" | "height" | "precision" | "spans">;
+}).hostImageSelectionGeometry;
+const spans = hostGeometry?.spans ?? defaultSpans;
 const fixture = {
   closed: 0,
   copy: "",
@@ -54,13 +60,13 @@ mockIPC(
       fixture.expired = false;
       return {
         contentHash: "synthetic-hash",
-        height: 240,
+        height: hostGeometry?.height ?? 240,
         id: "sample",
         imagePath: "synthetic.png",
-        precision: "line",
+        precision: hostGeometry?.precision ?? "line",
         sessionId: `fixture-${fixture.sessions}`,
         spans,
-        width: 600,
+        width: hostGeometry?.width ?? 600,
       };
     }
     if (command === "close_image_selection") {
@@ -90,7 +96,7 @@ mockIPC(
         const a = i === start.span ? start.boundary : 0;
         const b = i === end.span ? end.boundary : span.graphemeCount;
         if (i !== start.span) text += span.separator;
-        text += Array.from(span.text).slice(a, b).join("");
+        text += Array.from(new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(span.text), part => part.segment).slice(a, b).join("");
         if (b > a)
           rects.push({
             height: span.height,
@@ -131,7 +137,7 @@ function Fixture() {
           close={() => setOpen(false)}
           contentHash="synthetic-hash"
           id="sample"
-          provider="native"
+          provider={hostGeometry ? "paddleV6" : "native"}
         />
       ) : null}
     </ConfigProvider>
