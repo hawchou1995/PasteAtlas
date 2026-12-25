@@ -1,4 +1,5 @@
-//! Local OCR for new eligible images. Bounded queue, no network or external executable.
+//! Built-in background OCR and explicitly confirmed loopback OCR for selected images.
+mod providers;
 
 use std::io::Read;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -7,7 +8,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::clipboard::{contains_secret, ImageStore};
 use crate::core::{AppError, Result};
 use crate::db::{items::{find_item_by_id, save_image_ocr_text}, models::ClipboardKind, DatabaseState};
-use crate::settings::SettingsStore;
+use crate::settings::{OcrProvider, SettingsStore};
 
 const MAX_BYTES: usize = 12 * 1024 * 1024;
 const MAX_PIXELS: u64 = 12_000_000;
@@ -112,7 +113,6 @@ fn positioned_html(document: &Recognition) -> Result<String> {
     if html.len() > MAX_HTML { return Err(AppError::Clipboard("OCR layout is too large".into())); }
     Ok(html)
 }
-#[cfg(any(target_os = "windows", test))]
 fn layout(words: &[Word]) -> String {
     let mut words: Vec<&Word> = words.iter().filter(|w| valid_word(w)).collect();
     words.sort_by(|a, b| (a.y + a.height / 2.0).total_cmp(&(b.y + b.height / 2.0)));
@@ -184,18 +184,18 @@ pub fn enqueue(app: &AppHandle, id: String) {
     tauri::async_runtime::spawn(async move {
         // Give capture/UI a head start. The bounded queue is single flight.
         tokio::time::sleep(Duration::from_millis(350)).await;
-        let _ = run(app, id, reservation, false).await;
+        let _ = run(app, id, reservation, false, false).await;
     });
 }
 
 /// Explicit retry/read from clipboard window only; never accepts paths or arbitrary commands.
 pub async fn recognize(app: AppHandle, id: String) -> Result<String> {
-    Ok(run(app, id, Reservation::new()?, false).await?.0.text)
+    Ok(run(app, id, Reservation::new()?, false, true).await?.0.text)
 }
 
 /// Re-recognize only after the user requests geometry. Cached searchable text stays intact.
 pub(crate) async fn recognize_layout(app: AppHandle, id: String) -> Result<LayoutExport> {
-    let (document, content_hash) = run(app, id, Reservation::new()?, true).await?;
+    let (document, content_hash) = run(app, id, Reservation::new()?, true, true).await?;
     Ok(LayoutExport { html: positioned_html(&document)?, content_hash })
 }
 
@@ -211,9 +211,21 @@ pub(crate) async fn validate_layout_source(app: &AppHandle, id: &str, hash: &str
     Ok(())
 }
 
-async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool) -> Result<(Recognition, String)> {
-    let _serial = SERIAL.acquire().await.map_err(|_| AppError::Clipboard("OCR unavailable".into()))?;
-    if !cfg!(target_os = "windows") { return Err(AppError::Clipboard("Local OCR is currently available on Windows only".into())); }
+fn active_provider(configured: OcrProvider, manual: bool) -> OcrProvider {
+    if manual { configured } else { OcrProvider::Native }
+}
+
+async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool, manual: bool) -> Result<(Recognition, String)> {
+    let settings = app.state::<SettingsStore>().snapshot();
+    let capture = settings.clipboard.capture;
+    let provider = active_provider(capture.ocr_provider, manual);
+    let port = capture.ocr_port;
+    if provider == OcrProvider::Native && !cfg!(target_os = "windows") {
+        return Err(AppError::Clipboard("Built-in OCR is available on Windows only. Choose a local provider in Settings.".into()));
+    }
+    let _native_serial = if provider == OcrProvider::Native {
+        Some(SERIAL.acquire().await.map_err(|_| AppError::Clipboard("OCR unavailable".into()))?)
+    } else { None };
     if !enabled(&app) { return Err(AppError::Clipboard("OCR disabled".into())); }
     let pool = app.state::<DatabaseState>().pool().await;
     let item = find_item_by_id(&pool, &id).await?.filter(|i| i.kind == ClipboardKind::Image && !i.is_sensitive)
@@ -225,7 +237,7 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
         if !safe_text(text) {
             return Err(AppError::Clipboard("OCR stored result is possibly sensitive or invalid".into()));
         }
-        if !with_layout {
+        if !with_layout && provider == OcrProvider::Native {
             return Ok((Recognition::cached(text.clone()), item.content_hash));
         }
     }
@@ -236,26 +248,58 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
     }
     let hash = item.content.strip_suffix(".png").filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
         .ok_or_else(|| AppError::Clipboard("Invalid image identity".into()))?.to_owned();
+    if provider != OcrProvider::Native {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+        let endpoint = providers::endpoint(provider, port)?;
+        let message = if settings.appearance.language == crate::settings::Language::ZhCN {
+            format!("将当前选中图片发送到 {endpoint} 进行 OCR？只信任自己部署的服务；服务可能保留图片。")
+        } else {
+            format!("Send this selected image to {endpoint} for OCR? Only use a service you trust; it may retain the image.")
+        };
+        let dialog_app = app.clone();
+        let confirmed = tauri::async_runtime::spawn_blocking(move || dialog_app.dialog().message(message)
+            .buttons(MessageDialogButtons::OkCancel).blocking_show())
+            .await.map_err(|_| AppError::Clipboard("OCR confirmation failed".into()))?;
+        if !confirmed { return Err(AppError::Clipboard("OCR cancelled".into())); }
+    }
+    let _manual_serial = if provider != OcrProvider::Native {
+        Some(SERIAL.acquire().await.map_err(|_| AppError::Clipboard("OCR unavailable".into()))?)
+    } else { None };
+    let still_selected = || {
+        if provider == OcrProvider::Native { return true; }
+        let current = app.state::<SettingsStore>().snapshot().clipboard.capture;
+        current.ocr_provider == provider && current.ocr_port == port
+    };
+    if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
     let path = app.state::<ImageStore>().origin_path(&item.content);
-    let document = tauri::async_runtime::spawn_blocking(move || {
-        // Never send private data to a subprocess. Verify the app-owned image before decoding.
-        let mut bytes = Vec::new();
-        if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file() && m.len() <= MAX_BYTES as u64) {
-            return Err(AppError::Clipboard("Saved image unavailable".into()));
-        }
-        std::fs::File::open(path).and_then(|f| f.take((MAX_BYTES+1) as u64).read_to_end(&mut bytes))
-            .map_err(|_| AppError::Clipboard("Saved image unavailable".into()))?;
-        if bytes.len() > MAX_BYTES || blake3::hash(&bytes).to_hex().as_str() != hash {
-            return Err(AppError::Clipboard("Saved image changed".into()));
-        }
-        engine(&bytes)
-    }).await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??;
+    let document = if provider == OcrProvider::Native {
+        // Preserve the native path's one blocking worker, with no HTTP client or extra preflight.
+        tauri::async_runtime::spawn_blocking(move || engine(&verified_bytes(&path, &hash)?))
+            .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??
+    } else {
+        validate_layout_source(&app, &id, &item.content_hash).await?;
+        let bytes = tauri::async_runtime::spawn_blocking(move || verified_bytes(&path, &hash))
+            .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??;
+        validate_layout_source(&app, &id, &item.content_hash).await?;
+        if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
+        providers::recognize(provider, port, bytes).await?
+    };
+    if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
     if !safe_text(&document.text) {
         return Err(AppError::Clipboard("OCR empty, oversized, or possibly sensitive".into()));
     }
     validate_layout_source(&app, &id, &item.content_hash).await?;
-    if item.search_text.is_some() {
-        // Geometry export can re-recognize, but never overwrites a cached text index.
+    let already_indexed = if provider == OcrProvider::Native {
+        item.search_text.is_some()
+    } else {
+        // The background worker may have finished while the confirmation was open.
+        find_item_by_id(&pool, &id).await?
+            .filter(|i| i.kind == ClipboardKind::Image && !i.is_sensitive && i.content_hash == item.content_hash)
+            .ok_or_else(|| AppError::Clipboard("OCR image no longer eligible".into()))?
+            .search_text.is_some()
+    };
+    if already_indexed {
+        // Geometry and manual providers may re-recognize, but never overwrite a cached text index.
         return Ok((document, item.content_hash));
     }
     let text = &document.text;
@@ -264,13 +308,27 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
         return Err(AppError::Clipboard("Image no longer eligible".into()));
     }
     // If disabled while SQL was in flight, remove only this job's result (never earlier history).
-    if !source_allowed(&app, item.source_app_id.as_deref()) {
+    if !source_allowed(&app, item.source_app_id.as_deref()) || !still_selected() {
         let _ = sqlx::query("UPDATE clipboard_items SET search_text = NULL WHERE id = ? AND content_hash = ? AND search_text = ?")
             .bind(&id).bind(&item.content_hash).bind(text).execute(&pool).await;
         return Err(AppError::Clipboard("OCR disabled".into()));
     }
     let _ = app.emit("clipboard://ocr-indexed", serde_json::json!({"id": id}));
     Ok((document, item.content_hash))
+}
+
+/// Verify the app-owned image before decoding or manual loopback transfer.
+fn verified_bytes(path: &std::path::Path, hash: &str) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file() && m.len() <= MAX_BYTES as u64) {
+        return Err(AppError::Clipboard("Saved image unavailable".into()));
+    }
+    std::fs::File::open(path).and_then(|f| f.take((MAX_BYTES+1) as u64).read_to_end(&mut bytes))
+        .map_err(|_| AppError::Clipboard("Saved image unavailable".into()))?;
+    if bytes.len() > MAX_BYTES || blake3::hash(&bytes).to_hex().as_str() != hash {
+        return Err(AppError::Clipboard("Saved image changed".into()));
+    }
+    Ok(bytes)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -329,6 +387,13 @@ fn engine(bytes: &[u8]) -> Result<Recognition> {
 mod tests {
     use super::*;
     fn word(text: &str, x: f32, y: f32) -> Word { Word {text:text.into(),x,y,width:20.0,height:12.0} }
+    #[test]
+    fn optional_provider_never_routes_background_ocr() {
+        for provider in [OcrProvider::Native, OcrProvider::PaddleX, OcrProvider::UmiOcr] {
+            assert_eq!(active_provider(provider, false), OcrProvider::Native);
+            assert_eq!(active_provider(provider, true), provider);
+        }
+    }
     #[test]
     fn reconstruct_two_column_layout() {
         assert_eq!(layout(&[word("Qty", 80.0, 0.0),word("2",80.0,22.0),word("Name",0.0,0.0),word("Box",0.0,22.0)]), "Name\tQty\nBox\t2");

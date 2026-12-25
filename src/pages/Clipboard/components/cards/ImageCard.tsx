@@ -25,17 +25,24 @@ const ImageCard: FC<ClipboardItem> = (props) => {
   const style: CSSProperties = {
     maxHeight: clipboard.display.imageMaxHeight,
   };
-  const enabled = clipboard.capture.imageOcr && !isMac && !isSensitive;
+  const customOcr = clipboard.capture.ocrProvider !== "native";
+  const enabled =
+    clipboard.capture.imageOcr && (!isMac || customOcr) && !isSensitive;
 
   const handleRecognize = async () => {
     if (busy || !enabled) return;
     setBusy(true);
     try {
+      if (customOcr) await setClipboardWindowAutoHideSuspended(true);
       setResult(await recognizeClipboardImage(id));
     } catch {
       // Command wrapper reports unavailable engine / busy / limits.
     } finally {
-      setBusy(false);
+      try {
+        if (customOcr) await setClipboardWindowAutoHideSuspended(false);
+      } finally {
+        setBusy(false);
+      }
     }
   };
   const handleCopy = async (markdown: boolean) => {

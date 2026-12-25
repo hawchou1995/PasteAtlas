@@ -290,6 +290,19 @@
           "description": "Text, HTML, or RTF larger than this is not saved to history. Set to 0 for no limit.",
           "title": "Maximum Text Capture Size"
         },
+        "ocrPort": {
+          "description": "0 = default (PaddleX 8080; Umi-OCR 1224). Otherwise 1024–65535. Only 127.0.0.1 is supported.",
+          "title": "Local OCR port"
+        },
+        "ocrProvider": {
+          "description": "Built-in Windows OCR remains the background engine. Optional services are manual-only, local, separately installed and confirmed for each image.",
+          "options": {
+            "native": "Built-in Windows OCR",
+            "paddleX": "PaddleOCR / PaddleX",
+            "umiOcr": "Umi-OCR"
+          },
+          "title": "Manual OCR provider"
+        },
         "order": {
           "controlLabel": "Manage",
           "description": "When the clipboard contains multiple formats, save the first matching type in this order.",

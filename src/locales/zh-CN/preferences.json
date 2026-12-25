@@ -290,6 +290,19 @@
           "description": "文本、HTML 或 RTF 超过此大小时不会进入历史。设为 0 表示不限制。",
           "title": "文本最大收录大小"
         },
+        "ocrPort": {
+          "description": "0 = 默认（PaddleX 8080；Umi-OCR 1224），否则 1024-65535。仅支持 127.0.0.1。",
+          "title": "本地 OCR 端口"
+        },
+        "ocrProvider": {
+          "description": "后台仍使用 Windows 内置 OCR。可选服务仅用于手动识别，需自行部署并逐张确认。",
+          "options": {
+            "native": "Windows 内置 OCR",
+            "paddleX": "PaddleOCR / PaddleX",
+            "umiOcr": "Umi-OCR"
+          },
+          "title": "手动 OCR 提供商"
+        },
         "order": {
           "controlLabel": "管理",
           "description": "剪贴板同时包含多种格式时，按这个顺序选择要保存的内容。",

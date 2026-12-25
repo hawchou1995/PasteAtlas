@@ -82,6 +82,38 @@ export const preferenceTabs: PreferenceTab[] = [
             },
           },
           {
+            control: {
+              options: [
+                { value: "native" },
+                { value: "paddleX" },
+                { value: "umiOcr" },
+              ],
+              type: "select",
+            },
+            disabledWhen: (settings) => !settings.clipboard.capture.imageOcr,
+            id: "capture.ocrProvider",
+            keywords: [
+              "ocr",
+              "PaddleOCR",
+              "PaddleX",
+              "Umi-OCR",
+              "provider",
+              "local",
+            ],
+            path: ["clipboard", "capture", "ocrProvider"],
+            value: (settings) => settings.clipboard.capture.ocrProvider,
+          },
+          {
+            control: { max: 65535, min: 0, type: "number" },
+            disabledWhen: (settings) =>
+              !settings.clipboard.capture.imageOcr ||
+              settings.clipboard.capture.ocrProvider === "native",
+            id: "capture.ocrPort",
+            keywords: ["ocr", "provider", "local", "loopback", "port"],
+            path: ["clipboard", "capture", "ocrPort"],
+            value: (settings) => settings.clipboard.capture.ocrPort,
+          },
+          {
             control: { type: "switch" },
             id: "capture.files",
             keywords: ["file", "folder", "path"],

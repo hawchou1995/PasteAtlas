@@ -123,6 +123,8 @@ export interface Capture {
   files: boolean;
   maxTextMb: number;
   imageOcr: boolean;
+  ocrProvider: "native" | "paddleX" | "umiOcr";
+  ocrPort: number;
   maxImageMb: number;
   order: CaptureKind[];
 }
