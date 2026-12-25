@@ -27,3 +27,26 @@ test("display identity uses Paste3000 while installer and data compatibility rem
   );
   assert.match(read("src-tauri/src/core/paths.rs"), /PasteAtlasData/);
 });
+
+test("Muse artwork is retained and desktop/public PNG assets are consistent", () => {
+  const png = readFileSync(
+    new URL("../src-tauri/assets/logo.png", import.meta.url),
+  );
+  const webp = readFileSync(
+    new URL("../src-tauri/assets/paste3000-muse-source.webp", import.meta.url),
+  );
+  assert.equal(png.subarray(1, 4).toString(), "PNG");
+  assert.equal(png.readUInt32BE(16), 512);
+  assert.equal(png.readUInt32BE(20), 512);
+  assert.equal(webp.subarray(8, 12).toString(), "WEBP");
+  for (const asset of [
+    "public/logo.png",
+    "public/logo-mac.png",
+    "src-tauri/assets/logo-mac.png",
+  ]) {
+    assert.deepEqual(
+      readFileSync(new URL(`../${asset}`, import.meta.url)),
+      png,
+    );
+  }
+});
