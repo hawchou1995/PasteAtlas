@@ -1,7 +1,7 @@
 use anyhow::Context;
 use blake3::Hasher;
 use chrono::Utc;
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use sqlx::{Executor, QueryBuilder, Sqlite, SqlitePool};
 
 use crate::core::Result;
 use crate::db::models::{
@@ -77,25 +77,31 @@ pub async fn upsert_item_with_groups<'a>(
     item: &ClipboardItem,
     candidates: impl Iterator<Item = &'a str> + Send,
 ) -> Result<UpsertResult> {
-    let existing: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM clipboard_items WHERE content_hash = ? ORDER BY created_at DESC LIMIT 1",
-    ).bind(&item.content_hash).fetch_optional(pool).await.context("find duplicate clipboard item")?;
-    if let Some(id) = existing {
-        increment_item_use_count(pool, &id).await?;
+    // Existing content needs one atomic write, without fetching long clipboard data.
+    if let Some(id) = bump_duplicate(pool, &item.content_hash).await? {
+        return Ok(UpsertResult { id, deduplicated: true });
+    }
+
+    // Reserve SQLite's writer lock before rechecking the missing hash. A
+    // concurrent capture/import cannot insert the same hash between this
+    // check and our insert. Historical duplicate rows remain unchanged.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.context("begin clipboard capture")?;
+    if let Some(id) = bump_duplicate(&mut *tx, &item.content_hash).await? {
+        tx.commit().await.context("commit clipboard capture")?;
         return Ok(UpsertResult { id, deduplicated: true });
     }
     if item.kind == ClipboardKind::Text && item.group_id.is_none() && !item.is_sensitive {
         for id in candidates {
             match sqlx::query_scalar::<_, String>("SELECT id FROM clipboard_groups WHERE id = ?")
-                .bind(id).fetch_optional(pool).await
+                .bind(id).fetch_optional(&mut *tx).await
             {
                 Ok(Some(group)) => {
                     let mut grouped = item.clone();
                     grouped.group_id = Some(group);
-                    if insert_item(pool, &grouped).await.is_ok() {
+                    if insert_item(&mut *tx, &grouped).await.is_ok() {
+                        tx.commit().await.context("commit clipboard capture")?;
                         return Ok(UpsertResult { id: item.id.clone(), deduplicated: false });
                     }
-                    // If the group vanished during capture, retry without the group.
                     log::warn!("automatic category insert failed; retrying ungrouped");
                     break;
                 }
@@ -107,8 +113,26 @@ pub async fn upsert_item_with_groups<'a>(
             }
         }
     }
-    insert_item(pool, item).await?;
+    insert_item(&mut *tx, item).await?;
+    tx.commit().await.context("commit clipboard capture")?;
     Ok(UpsertResult { id: item.id.clone(), deduplicated: false })
+}
+
+async fn bump_duplicate<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    hash: &'e str,
+) -> Result<Option<String>> {
+    let id = sqlx::query_scalar(
+        "UPDATE clipboard_items SET use_count = use_count + 1, updated_at = ?
+         WHERE id = (SELECT id FROM clipboard_items WHERE content_hash = ? ORDER BY created_at DESC LIMIT 1)
+         RETURNING id",
+    )
+    .bind(Utc::now())
+    .bind(hash)
+    .fetch_optional(executor)
+    .await
+    .context("update duplicate clipboard item")?;
+    Ok(id)
 }
 
 /// 按 `content_hash` 查最近一条同内容记录（命中 `idx_clipboard_items_content_hash` 索引）。
@@ -130,7 +154,7 @@ pub async fn find_item_by_content_hash(
 }
 
 /// 插入一条剪贴板记录（不做去重；去重请走 [`upsert_item`]）。
-pub async fn insert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<()> {
+pub async fn insert_item<'e>(executor: impl Executor<'e, Database = Sqlite>, item: &'e ClipboardItem) -> Result<()> {
     sqlx::query(
         "INSERT INTO clipboard_items \
          (id, kind, sub_kind, group_id, source_app_id, content, content_hash, search_text, \
@@ -159,7 +183,7 @@ pub async fn insert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<()> 
     .bind(item.note.as_deref())
     .bind(item.created_at)
     .bind(item.updated_at)
-    .execute(pool)
+    .execute(executor)
     .await
     .context("failed to insert clipboard item")?;
     Ok(())
@@ -699,6 +723,85 @@ mod tests {
         assert_eq!(ids(&all), ["first"]);
         assert_eq!(all[0].use_count, 2);
         assert!(find_item_by_id(&pool, "second").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn concurrent_upserts_and_conditional_import_share_one_hash() {
+        use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+        use std::time::Duration;
+        let temp = tempfile::tempdir().unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(temp.path().join("history.db"))
+                    .create_if_missing(true)
+                    .foreign_keys(true)
+                    .journal_mode(SqliteJournalMode::Wal)
+                    .busy_timeout(Duration::from_secs(5)),
+            )
+            .await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        let first = sample_item("first");
+        let mut capture_tasks = Vec::new();
+        let start = std::sync::Arc::new(tokio::sync::Barrier::new(9));
+        for i in 0..8 {
+            let pool = pool.clone();
+            let start = start.clone();
+            let mut capture = first.clone();
+            capture.id = format!("capture-{i}");
+            capture_tasks.push(tokio::spawn(async move {
+                start.wait().await;
+                upsert_item(&pool, &capture).await.unwrap()
+            }));
+        }
+        start.wait().await;
+        // Same append-only dedup predicate as cloud import.
+        let imported = sqlx::query(
+            "INSERT INTO clipboard_items(id,kind,content,content_hash,platform,created_at,updated_at)
+            SELECT ?, 'text', ?, ?, 'windows', ?, ?
+            WHERE NOT EXISTS (SELECT 1 FROM clipboard_items WHERE content_hash = ?)",
+        )
+        .bind("imported").bind(&first.content).bind(&first.content_hash)
+        .bind(first.created_at).bind(first.updated_at).bind(&first.content_hash)
+        .execute(&pool).await.unwrap().rows_affected();
+        let mut captured_new = 0;
+        let mut ids = Vec::new();
+        for task in capture_tasks {
+            let result = task.await.unwrap();
+            if !result.deduplicated { captured_new += 1; }
+            ids.push(result.id);
+        }
+        let items = query_items(&pool, &ClipboardItemQuery::default()).await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(captured_new + imported, 1);
+        assert!(ids.iter().all(|id| id == &items[0].id));
+        assert_eq!(items[0].use_count, 8 + imported as i64);
+        assert_eq!(items[0].created_at, first.created_at);
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn upsert_preserves_historical_duplicates_and_bumps_newest_created() {
+        let pool = memory_pool().await;
+        let older = sample_item("older");
+        let mut newer = older.clone();
+        newer.id = "newer".into();
+        newer.created_at += chrono::Duration::seconds(1);
+        newer.updated_at = newer.created_at;
+        insert_item(&pool, &older).await.unwrap();
+        insert_item(&pool, &newer).await.unwrap();
+        let mut duplicate = older.clone();
+        duplicate.id = "third".into();
+        let result = upsert_item(&pool, &duplicate).await.unwrap();
+        assert_eq!(result.id, "newer");
+        assert!(result.deduplicated);
+        assert_eq!(find_item_by_id(&pool, "older").await.unwrap().unwrap().use_count, 1);
+        let updated = find_item_by_id(&pool, "newer").await.unwrap().unwrap();
+        assert_eq!(updated.use_count, 2);
+        assert_eq!(updated.created_at, newer.created_at);
+        assert!(updated.updated_at > newer.updated_at);
+        assert!(find_item_by_id(&pool, "third").await.unwrap().is_none());
     }
 
     #[tokio::test]
