@@ -15,7 +15,8 @@ function Assert-Hash($path,$sha){if((Get-FileHash -LiteralPath $path -Algorithm 
 Assert-Hash $pack '87646f6c740bd90319f2be9041b94f8c579fb2f61d8a4035c5b0cd75ea5fde7c'
 Assert-Hash $source 'fc71568f175c5bb37c04f930fa50eb3d9a5113124221914969b41a43c9b413e0'
 Assert-Hash $report 'ebb4ac5dbe9d237c0724d3de83b68738990358463cce0583e9be147f45143aba'
-$fixture=@(Get-Content -Raw -LiteralPath $report | ConvertFrom-Json | Where-Object fixture -eq 'normal')
+$parsed=Get-Content -Raw -LiteralPath $report -Encoding UTF8 | ConvertFrom-Json
+$fixture=@($parsed | Where-Object {$_.fixture -eq 'normal'})
 if($fixture.Count -ne 1){throw 'Expected single source geometry report'}
 $geometry=$fixture[0].result
 $target=-join (@(0x672c,0x5730,0x4f18,0x5148) | ForEach-Object {[char]$_})
