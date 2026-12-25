@@ -1,0 +1,341 @@
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Input,
+  Modal,
+  Select,
+  Typography,
+} from "antd";
+import type { FC } from "react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  type CloudSyncLocation,
+  cloudSyncExport,
+  cloudSyncImport,
+  listClipboardGroups,
+  type McpReviewedItem,
+  mcpPreviewItems,
+} from "@/commands";
+import type { ClipboardGroupRecord } from "@/types/clipboard";
+
+interface Props {
+  onClose: () => void;
+}
+
+/** Deliberate one-shot selected-text snapshot; credentials never enter persisted settings. */
+const CloudSyncModal: FC<Props> = ({ onClose }) => {
+  const { i18n } = useTranslation();
+  const zh = i18n.language.startsWith("zh");
+  const t = (cn: string, en: string) => (zh ? cn : en);
+  const [provider, setProvider] = useState<"local" | "webDav">("local");
+  const [groups, setGroups] = useState<ClipboardGroupRecord[]>([]);
+  const [group, setGroup] = useState<string>();
+  const [candidates, setCandidates] = useState<McpReviewedItem[]>([]);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [passphrase, setPassphrase] = useState("");
+  const [url, setUrl] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [preview, setPreview] = useState<string[]>([]);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const chosen = candidates.filter(({ item }) => checked.includes(item.id));
+  const clearSecrets = () => {
+    setPassphrase("");
+    setPassword("");
+    setUsername("");
+  };
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setStatus("");
+    try {
+      await work();
+    } catch {
+      setStatus(
+        t(
+          "操作未完成；请检查设置或口令。",
+          "Operation not completed. Check settings or passphrase.",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const location = (): CloudSyncLocation =>
+    provider === "local"
+      ? { kind: "local" }
+      : { kind: "webDav", request: { password, url, username } };
+  const ready =
+    new TextEncoder().encode(passphrase).length >= 12 &&
+    new TextEncoder().encode(passphrase).length <= 128 &&
+    (provider === "local" || Boolean(url && username && password));
+
+  const upload = () =>
+    run(async () => {
+      try {
+        if (await cloudSyncExport(chosen, passphrase, location())) {
+          setStatus(t("已加密并保存快照。", "Encrypted snapshot saved."));
+          setChecked([]);
+        }
+      } finally {
+        clearSecrets();
+      }
+    });
+  const restore = () =>
+    run(async () => {
+      setPreview([]);
+      try {
+        const result = await cloudSyncImport(passphrase, location(), group);
+        if (result) {
+          setPreview([...new Set(result.items)]);
+          setStatus(
+            result.approved
+              ? t(
+                  `已新增 ${result.appended} 条，跳过重复 ${result.skipped} 条。`,
+                  `Added ${result.appended}; skipped ${result.skipped} duplicates.`,
+                )
+              : t(
+                  "已解密，仅预览，未导入。",
+                  "Decrypted preview; not imported.",
+                ),
+          );
+        }
+      } finally {
+        clearSecrets();
+      }
+    });
+
+  return (
+    <Modal
+      closable={!busy}
+      footer={null}
+      keyboard={!busy}
+      maskClosable={!busy}
+      onCancel={onClose}
+      open
+      title={t("加密云同步 · 快照", "Encrypted sync · snapshots")}
+      width={620}
+    >
+      <div className="flex flex-col gap-3">
+        <Alert
+          description={t(
+            "仅手动选中最多 8 条普通文本（每条 512 字节），本机加密后传送。还原经确认后仅追加，跳过重复项，不覆盖或删除历史。口令和服务凭据不保存。",
+            "Select up to eight plain-text items (512 bytes each). Encryption happens locally. Restore shows an explicit append-only review, skips duplicates and never overwrites or deletes history. Credentials are not saved.",
+          )}
+          showIcon
+          title={t("默认关闭自动同步", "No automatic sync")}
+          type="warning"
+        />
+        <Select
+          disabled={busy}
+          onChange={(value) => {
+            clearSecrets();
+            setProvider(value);
+            setPreview([]);
+          }}
+          options={[
+            {
+              label: t(
+                "本地加密文件 / 网盘客户端",
+                "Encrypted file / cloud drive client",
+              ),
+              value: "local",
+            },
+            { label: "WebDAV (HTTPS)", value: "webDav" },
+          ]}
+          value={provider}
+        />
+        {provider === "webDav" && (
+          <div className="flex flex-col gap-2">
+            <Typography.Text type="secondary">
+              {t(
+                "填写新快照的完整 HTTPS 文件地址。使用专用应用密码，不使用浏览器登录状态；已有文件不会覆盖。",
+                "Enter a complete HTTPS object URL. Use a dedicated app password, not browser session credentials. Existing files are not overwritten.",
+              )}
+            </Typography.Text>
+            <Input
+              aria-label="WebDAV object URL"
+              autoComplete="off"
+              disabled={busy}
+              maxLength={2048}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://…/paste3000-<UUID>.paste3000sync"
+              value={url}
+            />
+            <Button
+              disabled={busy}
+              onClick={() => {
+                const id = crypto.randomUUID();
+                try {
+                  const endpoint = new URL(url);
+                  if (
+                    endpoint.protocol !== "https:" ||
+                    !endpoint.pathname.endsWith("/")
+                  )
+                    return;
+                  if (
+                    endpoint.username ||
+                    endpoint.password ||
+                    endpoint.search ||
+                    endpoint.hash
+                  )
+                    return;
+                  endpoint.pathname += `paste3000-${id}.paste3000sync`;
+                  setUrl(endpoint.toString());
+                } catch {
+                  setStatus(
+                    t(
+                      "请先填写以 / 结尾的 HTTPS 目录地址。",
+                      "Enter an HTTPS folder URL ending in / first.",
+                    ),
+                  );
+                }
+              }}
+            >
+              {t(
+                "为目录生成新快照文件名",
+                "Generate unique object name for folder",
+              )}
+            </Button>
+            <Input
+              aria-label="WebDAV username"
+              autoComplete="off"
+              disabled={busy}
+              maxLength={256}
+              onChange={(event) => setUsername(event.target.value)}
+              placeholder={t("WebDAV 用户名", "WebDAV username")}
+              value={username}
+            />
+            <Input.Password
+              aria-label="WebDAV app password"
+              autoComplete="new-password"
+              disabled={busy}
+              maxLength={1024}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder={t("专用应用密码", "Dedicated app password")}
+              value={password}
+            />
+          </div>
+        )}
+        <Input.Password
+          aria-label={t("独立加密口令", "Separate encryption passphrase")}
+          autoComplete="new-password"
+          disabled={busy}
+          maxLength={128}
+          onChange={(event) => setPassphrase(event.target.value)}
+          placeholder={t(
+            "独立加密口令（至少 12 字节）",
+            "Separate passphrase (minimum 12 UTF-8 bytes)",
+          )}
+          value={passphrase}
+        />
+        <div className="flex flex-col gap-2 rounded-2 border border-ant-border p-2">
+          <Typography.Text strong>
+            {t("选择待同步文本", "Review text to sync")}
+          </Typography.Text>
+          <Button
+            disabled={busy}
+            onClick={() =>
+              run(async () => setGroups(await listClipboardGroups()))
+            }
+          >
+            {t("加载分组", "Load groups")}
+          </Button>
+          <Select
+            allowClear
+            disabled={busy}
+            onChange={(value) => {
+              setGroup(value);
+              setCandidates([]);
+              setChecked([]);
+            }}
+            options={groups
+              .filter((g) => !g.isHidden)
+              .map((g) => ({ label: g.name, value: g.id }))}
+            placeholder={t("选择分组", "Choose group")}
+            value={group}
+          />
+          <Button
+            disabled={busy || !group}
+            onClick={() =>
+              run(async () => {
+                if (!group) return;
+                setCandidates(
+                  (await mcpPreviewItems(group)).filter(
+                    ({ item }) => item.kind === "text",
+                  ),
+                );
+                setChecked([]);
+              })
+            }
+          >
+            {t("预览当前安全文本", "Review eligible text")}
+          </Button>
+          <div className="flex max-h-40 flex-col gap-2 overflow-auto">
+            {candidates.map(({ item }) => (
+              <Checkbox
+                checked={checked.includes(item.id)}
+                disabled={
+                  busy || (!checked.includes(item.id) && checked.length >= 8)
+                }
+                key={item.id}
+                onChange={(event) =>
+                  setChecked((current) =>
+                    event.target.checked
+                      ? [...current, item.id]
+                      : current.filter((id) => id !== item.id),
+                  )
+                }
+              >
+                <span className="whitespace-pre-wrap break-all">
+                  {item.text}
+                </span>
+              </Checkbox>
+            ))}
+          </div>
+          <Typography.Text type="secondary">{chosen.length}/8</Typography.Text>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={busy || !ready || chosen.length === 0}
+            onClick={upload}
+            type="primary"
+          >
+            {t("加密后保存", "Encrypt and save")}
+          </Button>
+          <Button disabled={busy || !ready} onClick={restore}>
+            {t("读取并确认导入", "Read and review import")}
+          </Button>
+        </div>
+        {status && <Typography.Text role="status">{status}</Typography.Text>}
+        {preview.length > 0 && (
+          <div className="flex max-h-40 flex-col gap-2 overflow-auto rounded-2 border border-ant-border p-2">
+            {preview.map((text) => (
+              <Typography.Paragraph
+                className="whitespace-pre-wrap break-all"
+                key={text}
+                style={{ margin: 0 }}
+              >
+                {text}
+              </Typography.Paragraph>
+            ))}
+            <Button onClick={() => setPreview([])}>
+              {t("关闭预览", "Clear preview")}
+            </Button>
+          </div>
+        )}
+        <Typography.Text type="secondary">
+          {t(
+            "S3、Google Drive、百度网盘可先通过各自官方客户端手动传输加密文件。直连接入以实际启用的选项为准。",
+            "S3, Google Drive and Baidu Netdisk can transfer encrypted files via their official clients. Direct adapters are available only where explicitly shown.",
+          )}
+        </Typography.Text>
+      </div>
+    </Modal>
+  );
+};
+
+export default CloudSyncModal;

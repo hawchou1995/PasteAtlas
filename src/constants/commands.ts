@@ -11,6 +11,8 @@ export const TAURI_COMMAND = {
   CLEAN_RESOURCE_CACHE: "clean_resource_cache",
   CLEAR_CLIPBOARD_ITEMS: "clear_clipboard_items",
   CLOSE_CLIPBOARD_PREVIEW: "close_clipboard_preview",
+  CLOUD_SYNC_EXPORT: "cloud_sync_export",
+  CLOUD_SYNC_IMPORT: "cloud_sync_import",
   COPY_AI_RESULT: "copy_ai_result",
   CREATE_CLIPBOARD_GROUP: "create_clipboard_group",
   DELETE_CLIPBOARD_GROUP: "delete_clipboard_group",

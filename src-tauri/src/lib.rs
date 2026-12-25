@@ -3,6 +3,7 @@ mod ai;
 mod autostart;
 mod backup;
 mod clipboard;
+mod cloud_sync;
 mod commands;
 mod core;
 mod db;
@@ -99,6 +100,8 @@ pub fn run() {
             commands::export_mcp_handoff,
             commands::mcp_publish_share,
             commands::mcp_preview_items,
+            commands::cloud_sync_export,
+            commands::cloud_sync_import,
             commands::mcp_apply_move,
             commands::mcp_read_proposal,
             commands::mcp_finish_proposal,
