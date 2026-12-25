@@ -87,6 +87,46 @@ pub struct ClipboardItem {
     pub display_created_at: String,
 }
 
+// The shared query row is an internal unredacted list projection. Keep the
+// existing Tauri DTO and its host-only fields here; the command layer remains
+// responsible for authorization, redaction, previews and display enrichment.
+impl From<paste3000_core::history_read::HistoryListRow<DateTime<Utc>>> for ClipboardItem {
+    fn from(row: paste3000_core::history_read::HistoryListRow<DateTime<Utc>>) -> Self {
+        Self {
+            id: row.id,
+            kind: row.kind,
+            sub_kind: row.sub_kind,
+            group_id: row.group_id,
+            source_app_id: row.source_app_id,
+            content: row.content,
+            content_hash: row.content_hash,
+            search_text: row.search_text,
+            summary: row.summary,
+            file_types: row.file_types,
+            size: row.size,
+            width: row.width,
+            height: row.height,
+            use_count: row.use_count,
+            is_favorite: row.is_favorite,
+            is_pinned: row.is_pinned,
+            is_sensitive: row.is_sensitive,
+            platform: row.platform,
+            note: row.note,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            source_app_name: row.source_app_name,
+            source_app_icon_file: row.source_app_icon_file,
+            source_app_icon_path: None,
+            image_thumbnail_path: None,
+            file_entries: None,
+            files_preview_kind: None,
+            available_actions: Vec::new(),
+            color_preview: None,
+            display_created_at: String::new(),
+        }
+    }
+}
+
 /// 右键菜单可执行的动作种类。
 /// 顺序约定见 [`crate::commands::clipboard::compute_available_actions`]。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.14] - Candidate
+
+- Share internal typed SQLite history list/count/list-by-ID read execution on a caller-owned pool, without changing the existing query, schema, timestamp codec, write paths or host privacy boundary.
+
 ## [0.6.0-alpha.13] - Candidate
 
 - Extract the unchanged internal history query request and bound SQLite list/count/single-row builders into the shared Rust core. Preserve the existing data schema, filtering, projection, ordering, paging, Tauri executor and privacy redaction.

@@ -28,17 +28,17 @@ does not implement Serialize or Deserialize.
 
 ## Steps
 
-- [ ] Add synthetic in-memory host baselines: rich and null rows with
+- [x] Add synthetic in-memory host baselines: rich and null rows with
   timestamp precision, every projected field, JOIN aliases, raw view vs
   full-content read, UI-only defaults, exact missing-id/count and
   closed-pool list/count/by-ID error context.
-- [ ] Run hosted baseline against unchanged alpha.13 production code.
-- [ ] Add optional shared feature compile-contract requiring typed FromRow
+- [x] Run hosted baseline against unchanged alpha.13 production code.
+- [x] Add optional shared feature compile-contract requiring typed FromRow
   and callable executor API. Confirm RED before source extraction.
-- [ ] Define shared typed row and execute three reads; no query builder
+- [x] Define shared typed row and execute three reads; no query builder
   or schema changes. Replace only list/count/list-by-ID repository handlers
   and add host owned row conversion.
-- [ ] Extend host fixture to directly exercise shared execution against the same
+- [x] Extend host fixture to directly exercise shared execution against the same
   migrated synthetic pool, compare all typed fields via host DTO conversion,
   detect missing rows and SQLx failure; keep all prior host and core tests.
 - [ ] Verify SQLx patch versions, codec constraints, default core no normal SQLite
@@ -47,3 +47,8 @@ does not implement Serialize or Deserialize.
 - [ ] Host and core CI, Windows NSIS and real synthetic 0.5.2 upgrade/
   outage/recovery/closed backup rollback. No local install or real user data,
   no main merge or release. Independent review and final evidence required.
+
+Baseline: `51788067771` Windows cargo-test step SUCCESS,
+`a94eb0c972582a7e44680153526c4995b67f14ba`. Actual RED: `51788156724`
+shared-core sqlite-types E0432 missing history_read; no-feature contract
+passed first; redundant Windows job cancelled. Exact RED test remains unchanged.

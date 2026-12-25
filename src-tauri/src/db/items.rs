@@ -7,7 +7,8 @@ use crate::core::Result;
 use crate::db::models::{ClipboardItem, ClipboardItemQuery, ClipboardKind};
 #[cfg(test)]
 use crate::db::models::{ClipboardGroupFilter, ClipboardItemSort};
-use paste3000_core::history_query::{list_item_by_id_query, PreparedHistoryQuery};
+use paste3000_core::history_query::PreparedHistoryQuery;
+use paste3000_core::history_read::{count_history_list, fetch_history_list_page, find_history_list_item};
 
 const SELECT_ITEM: &str = "SELECT id, kind, sub_kind, group_id, source_app_id, content, \
      content_hash, search_text, summary, file_types, size, width, height, use_count, is_favorite, is_pinned, \
@@ -225,14 +226,10 @@ pub async fn find_item_for_list_by_id(
     pool: &SqlitePool,
     id: &str,
 ) -> Result<Option<ClipboardItem>> {
-    let mut qb = list_item_by_id_query(id);
-
-    let item = qb
-        .build_query_as::<ClipboardItem>()
-        .fetch_optional(pool)
+    let item = find_history_list_item::<chrono::DateTime<Utc>>(pool, id)
         .await
         .context("failed to find clipboard item (list view) by id")?;
-    Ok(item)
+    Ok(item.map(ClipboardItem::from))
 }
 
 /// 翻转 `is_favorite`（收藏 / 取消收藏），返回翻转后的新状态。
@@ -438,32 +435,26 @@ pub async fn clear_items(
     Ok(outcome)
 }
 
-/// The shared query builder owns SQL construction; the host executes it and
-/// maps to its existing ClipboardItem row/IPC representation.
+/// The shared read service executes the original list projection. The host
+/// retains its IPC row mapping, authorization boundary and error context.
 async fn fetch_items(
     pool: &SqlitePool,
     prepared: &PreparedHistoryQuery<'_>,
 ) -> Result<Vec<ClipboardItem>> {
-    let mut qb = prepared.page();
-    let items = qb
-        .build_query_as::<ClipboardItem>()
-        .fetch_all(pool)
+    let rows = fetch_history_list_page::<chrono::DateTime<Utc>>(pool, prepared)
         .await
         .context("failed to query clipboard items")?;
-    Ok(items)
+    Ok(rows.into_iter().map(ClipboardItem::from).collect())
 }
 
 async fn fetch_items_count(
     pool: &SqlitePool,
     prepared: &PreparedHistoryQuery<'_>,
 ) -> Result<i64> {
-    let mut qb = prepared.count();
-    let row: (i64,) = qb
-        .build_query_as()
-        .fetch_one(pool)
+    let total = count_history_list(pool, prepared)
         .await
         .context("failed to count filtered clipboard items")?;
-    Ok(row.0)
+    Ok(total)
 }
 
 #[cfg(test)]
@@ -1326,6 +1317,30 @@ Box	2"));
             assert_eq!(serde_json::to_value(by_id).unwrap(), serde_json::to_value(expected).unwrap());
         }
         assert!(find_item_for_list_by_id(&pool, "absent").await.unwrap().is_none());
+
+        // Exercise the actual shared API directly with the same caller-owned
+        // migrated pool, existing UTC codec, and a second owned text codec.
+        let query = ClipboardItemQuery::default();
+        let prepared = PreparedHistoryQuery::new(&query);
+        let direct = fetch_history_list_page::<DateTime<Utc>>(&pool, &prepared).await.unwrap();
+        assert_eq!(direct.len(), 2);
+        assert_eq!(direct[0].created_at, created_at);
+        assert_eq!(direct[0].updated_at, updated_at);
+        assert!(direct[0].is_sensitive);
+        for (raw, expected) in direct.into_iter().zip([&expected_rich, &expected_nulls]) {
+            assert_eq!(
+                serde_json::to_value(ClipboardItem::from(raw)).unwrap(),
+                serde_json::to_value(expected).unwrap()
+            );
+        }
+        assert_eq!(count_history_list(&pool, &prepared).await.unwrap(), 2);
+        let direct = find_history_list_item::<DateTime<Utc>>(&pool, &rich.id).await.unwrap().unwrap();
+        assert_eq!(serde_json::to_value(ClipboardItem::from(direct)).unwrap(), serde_json::to_value(&expected_rich).unwrap());
+        assert!(find_history_list_item::<DateTime<Utc>>(&pool, "absent").await.unwrap().is_none());
+        let stored: String = sqlx::query_scalar("SELECT created_at FROM clipboard_items WHERE id = ?")
+            .bind(&rich.id).fetch_one(&pool).await.unwrap();
+        let direct_text = find_history_list_item::<String>(&pool, &rich.id).await.unwrap().unwrap();
+        assert_eq!(direct_text.created_at, stored);
         let full = find_item_by_id(&pool, &rich.id).await.unwrap().unwrap();
         assert_eq!(serde_json::to_value(full).unwrap(), serde_json::to_value(&rich).unwrap());
         let full = find_item_by_id(&pool, &nulls.id).await.unwrap().unwrap();
@@ -1350,6 +1365,21 @@ Box	2"));
             find_item_for_list_by_id(&pool, "absent").await.unwrap_err().to_string(),
             "failed to find clipboard item (list view) by id"
         );
+
+        // Shared execution propagates the original SQLx failure; the Tauri
+        // wrappers alone provide the preserved public error context.
+        assert!(matches!(
+            fetch_history_list_page::<DateTime<Utc>>(&pool, &prepared).await,
+            Err(sqlx::Error::PoolClosed)
+        ));
+        assert!(matches!(
+            count_history_list(&pool, &prepared).await,
+            Err(sqlx::Error::PoolClosed)
+        ));
+        assert!(matches!(
+            find_history_list_item::<DateTime<Utc>>(&pool, "absent").await,
+            Err(sqlx::Error::PoolClosed)
+        ));
     }
 
     #[tokio::test]

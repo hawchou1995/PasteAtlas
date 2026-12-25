@@ -58,6 +58,15 @@ jobs:
       - run: rustup toolchain install 1.96.0 --profile minimal
       - run: cargo +1.96.0 test --locked --manifest-path crates/paste-core/Cargo.toml --no-default-features
       - run: cargo +1.96.0 test --locked --manifest-path crates/paste-core/Cargo.toml --no-default-features --features sqlite-types
+      - name: Verify default core has no SQLite execution dependency
+        shell: bash
+        run: |
+          dependencies="$(cargo +1.96.0 tree --locked --manifest-path crates/paste-core/Cargo.toml --no-default-features --edges normal --prefix none)"
+          if grep -Eq '^(sqlx([ -]|$)|libsqlite3-sys([ -]|$))' <<< "$dependencies"; then
+            echo "Unexpected default SQLite dependency"
+            exit 1
+          fi
+          echo "PASS default core normal dependencies contain no SQLx/SQLite"
       - uses: actions/upload-artifact@v4
         with:
           name: Paste3000-core-lock

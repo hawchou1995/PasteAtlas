@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub mod category_rules;
 pub mod detect;
 pub mod history_query;
+#[cfg(feature = "sqlite-types")]
+pub mod history_read;
 pub mod image_text;
 pub mod ocr_layout;
 pub mod paths;
