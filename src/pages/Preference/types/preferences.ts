@@ -6,6 +6,7 @@ export type PreferenceTabId =
   | "reuse"
   | "workflow"
   | "shortcuts"
+  | "mcp"
   | "data"
   | "about";
 

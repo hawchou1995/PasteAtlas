@@ -48,6 +48,7 @@ const SETTING_ICON_MAP: Record<string, string> = {
   "localData.cleanCache": "i-lucide:brush-cleaning",
   "localData.dataDirectory": "i-lucide:folder-root",
   "localData.logDirectory": "i-lucide:folder-open-dot",
+  "mcp.collaboration": "i-lucide:shield-check",
   "organizing.autoFavorite": "i-lucide:message-square-heart",
   "organizing.customGroups": "i-lucide:folder-tree",
   "paste.autoPaste": "i-ph:mouse-left-click-bold",

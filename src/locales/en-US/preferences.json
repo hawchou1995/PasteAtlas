@@ -117,6 +117,9 @@
       "localData": {
         "title": "Storage Locations"
       },
+      "mcp": {
+        "title": "Local Agent Collaboration"
+      },
       "organizing": {
         "title": "Favorites & Notes"
       },
@@ -447,22 +450,13 @@
           "controlLabel": "Open",
           "description": "Open the runtime log directory used for troubleshooting.",
           "title": "Log Directory"
-        },
-        "repairHtml": {
-          "confirmContent": "Found {{count}} eligible records. Convert to plain text and its subtype, retain original HTML for undo, and keep favorites, pins, groups, notes and timestamps?",
-          "controlLabel": "Check and repair",
-          "description": "Convert only confidently redundant wrappers; retain original HTML for undo. No history is deleted or merged.",
-          "empty": "No confidently misclassified records found.",
-          "success": "Repaired {{count}} history records.",
-          "title": "Repair old HTML classification"
-        },
-        "undoHtmlRepair": {
-          "confirmContent": "Restore original HTML for {{count}} records?",
-          "controlLabel": "Check and undo",
-          "description": "Restore original HTML from previous repairs; changed or deleted records are not overwritten.",
-          "empty": "No records can be restored.",
-          "success": "Restored {{count}} HTML records.",
-          "title": "Undo HTML history repair"
+        }
+      },
+      "mcp": {
+        "collaboration": {
+          "controlLabel": "Manage MCP",
+          "description": "Grant a local Agent 10 minutes of access to selected groups and reviewed text. Copy the MCP setup, revoke access, or review pending changes.",
+          "title": "Manage access and proposals"
         }
       },
       "organizing": {
@@ -689,6 +683,9 @@
       },
       "data": {
         "title": "Data"
+      },
+      "mcp": {
+        "title": "MCP"
       },
       "organize": {
         "title": "History"

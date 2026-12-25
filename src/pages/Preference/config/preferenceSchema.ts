@@ -779,6 +779,22 @@ export const preferenceTabs: PreferenceTab[] = [
     ],
   },
   {
+    icon: "i-lucide:plug",
+    id: "mcp",
+    sections: [
+      {
+        id: "mcp",
+        settings: [
+          {
+            control: { type: "action" },
+            id: "mcp.collaboration",
+            keywords: ["mcp", "agent", "ai", "stdio", "magpie", "grant"],
+          },
+        ],
+      },
+    ],
+  },
+  {
     icon: "i-lucide:database",
     id: "data",
     sections: [
@@ -799,16 +815,6 @@ export const preferenceTabs: PreferenceTab[] = [
             control: { type: "action" },
             id: "localData.cleanCache",
             keywords: ["cache", "clean", "storage"],
-          },
-          {
-            control: { type: "action" },
-            id: "localData.repairHtml",
-            keywords: ["html", "plain", "history", "repair"],
-          },
-          {
-            control: { type: "action" },
-            id: "localData.undoHtmlRepair",
-            keywords: ["html", "history", "undo"],
           },
         ],
       },
