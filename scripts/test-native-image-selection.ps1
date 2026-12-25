@@ -46,7 +46,8 @@ $exe=Join-Path $installDir 'PasteAtlas.exe'
 $config=Join-Path $profile 'prod\config'
 $plugin=Join-Path $profile 'prod\plugins\official-paddle-ocr\small'
 New-Item -ItemType Directory -Path $config,$plugin -Force|Out-Null
-@{onboarding=@{completed=$true};appearance=@{language='en-US'};general=@{dockIcon=$false;autoStart=$false;runAsAdmin=$false};shortcuts=@{openClipboard='Alt+C';openPreference='Alt+X';winV=$false};clipboard=@{capture=@{text=$false;html=$false;rtf=$false;image=$true;files=$false;imageOcr=$true;ocrProvider='paddleV6';ocrPlugins=@{native='disabled';paddleX='removed';umiOcr='removed';paddleV6='enabled'}}}}|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $config 'settings.json') -Encoding UTF8
+$settings=@{onboarding=@{completed=$true};appearance=@{language='en-US'};general=@{dockIcon=$false;autoStart=$false;runAsAdmin=$false};shortcuts=@{openClipboard='Alt+C';openPreference='Alt+X';winV=$false};clipboard=@{capture=@{text=$false;html=$false;rtf=$false;image=$true;files=$false;imageOcr=$true;ocrProvider='paddleV6';ocrPlugins=@{native='disabled';paddleX='removed';umiOcr='removed';paddleV6='enabled'}}}}|ConvertTo-Json -Depth 8
+[IO.File]::WriteAllText((Join-Path $config 'settings.json'),$settings,[Text.UTF8Encoding]::new($false))
 # Seed only the four exact pinned files. This is a fixture, not an installer UI test.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $manifest=Get-Content -LiteralPath 'integrations/ocr-paddle/models.json' -Raw | ConvertFrom-Json
