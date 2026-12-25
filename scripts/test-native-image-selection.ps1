@@ -102,6 +102,17 @@ function Invoke-Button($root,[string]$name){
  $pattern=$el.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
  $pattern.Invoke()
 }
+function Click-GuestButton($dialog,[string]$name){
+ $el=Wait-For {Find-UI $dialog $name ([Windows.Automation.ControlType]::Button)} "dialog button $name"
+ $r=$el.Current.BoundingRectangle
+ $dr=$dialog.Current.BoundingRectangle
+ $x=[int]($r.Left+$r.Width/2);$y=[int]($r.Top+$r.Height/2)
+ if($r.IsEmpty -or !$dr.Contains($x,$y) -or !$root.Current.BoundingRectangle.Contains($x,$y) -or [SelectionGuestInput]::OwnerAt($x,$y) -ne $main.Id){throw "Invalid button hit-test: $name"}
+ Write-Host "Physically click verified dialog button: $name"
+ if(![SelectionGuestInput]::SetCursorPos($x,$y)){throw "Could not position pointer: $name"}
+ [SelectionGuestInput]::Mouse($true)
+ try{Start-Sleep -Milliseconds 60}finally{[SelectionGuestInput]::Mouse($false)}
+}
 function Screenshot([string]$name){
  $bounds=[Windows.Forms.SystemInformation]::VirtualScreen
  $bmp=[Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
@@ -156,13 +167,27 @@ try {
  try{for($i=1;$i -le 12;$i++){[void][SelectionGuestInput]::SetCursorPos([int]($sx+($ex-$sx)*$i/12),[int]($sy+($ey-$sy)*$i/12));Start-Sleep -Milliseconds 30}}finally{[SelectionGuestInput]::Mouse($false)}
  [void](Wait-For {Find-UI $dialog 'Selected 4 characters' ([Windows.Automation.ControlType]::Text)} 'exact four-character selection' 10)
  Screenshot 'selected-substring.png'
- Invoke-Button $dialog 'Copy'
+ # Copy may dismiss the dialog synchronously and invalidate its UIA element.
+ # Verify annotation before copying; click only the uniquely identified button
+ # within the verified app window rather than invoking a stale UIA element.
+ Click-GuestButton $dialog 'Highlight'
+ [void](Wait-For {Find-UI $dialog 'Undo mark' ([Windows.Automation.ControlType]::Button)} 'highlight created; undo enabled' 15)
+ Screenshot 'highlight.png'
+ Click-GuestButton $dialog 'Undo mark'
+ [void](Wait-For {
+  $currentDialog=Find-UI $root 'Select text on image' ([Windows.Automation.ControlType]::Window)
+  if($currentDialog){
+   $cond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Undo mark')
+   $buttons=@($currentDialog.FindAll([Windows.Automation.TreeScope]::Descendants,$cond)|Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and !$_.Current.IsOffscreen})
+   $buttons.Count -eq 1 -and !$buttons[0].Current.IsEnabled
+  }
+ } 'dialog remains open; undo disabled' 15)
+ Screenshot 'undo.png'
+ $dialog=Wait-For {Find-UI $root 'Select text on image' ([Windows.Automation.ControlType]::Window)} 'selection dialog after undo'
+ [void](Wait-For {Find-UI $dialog 'Selected 4 characters' ([Windows.Automation.ControlType]::Text)} 'four characters retained after undo' 10)
+ Click-GuestButton $dialog 'Copy'
  [void](Wait-For {[Windows.Forms.Clipboard]::ContainsText() -and [Windows.Forms.Clipboard]::GetText() -ceq $target} 'clipboard equals exact Chinese substring' 15)
  Screenshot 'copied-substring.png'
- Invoke-Button $dialog 'Highlight'
- Screenshot 'highlight.png'
- Invoke-Button $dialog 'Undo mark'
- Screenshot 'undo.png'
  $after=(Get-FileHash -LiteralPath $origin.FullName -Algorithm SHA256).Hash
  if($before -ne $after){throw 'Original saved image changed after annotation undo'}
  @{passed=$true;copy=[Windows.Forms.Clipboard]::GetText();sourceBefore=$before;sourceAfter=$after;sourceWidth=$geometry.width;sourceHeight=$geometry.height;scope='Actual installed Tauri app, synthetic guest clipboard, verified pre-seeded token pack; not installer plugin UI or Slint native parity'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $qa 'results.json') -Encoding UTF8
