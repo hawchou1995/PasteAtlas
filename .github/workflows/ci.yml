@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      storage_recovery_replay_run:
+        description: "Replay storage fixture against an existing successful build artifact (same repository, no rebuild)"
+        type: string
+        default: ""
       storage_recovery:
         description: "Test actual 0.5.2 -> candidate custom storage outage/recovery and rollback with synthetic history"
         type: boolean
@@ -46,7 +50,7 @@ permissions:
   actions: read
 jobs:
   shared-core-contract:
-    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui }}
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui && !inputs.storage_recovery_replay_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,7 +63,7 @@ jobs:
           path: crates/paste-core/Cargo.lock
           if-no-files-found: error
   windows:
-    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui }}
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui && !inputs.storage_recovery_replay_run }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -174,7 +178,7 @@ jobs:
         run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer
 
   storage-recovery-guest:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.storage_recovery }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.storage_recovery && (needs.windows.result == 'success' || (needs.windows.result == 'skipped' && inputs.storage_recovery_replay_run)) }}
     needs: windows
     runs-on: windows-latest
     timeout-minutes: 15

@@ -41,7 +41,7 @@ function Write-Pointer([string]$directory) {
 function Hash-File([string]$path){(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
 function Log-Snapshot {
     $result=@{}
-    Get-ChildItem -LiteralPath $profile -File -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+    Get-ChildItem -LiteralPath $profile -File -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^\d+\.log$' } | ForEach-Object {
         try { $result[$_.FullName]=[string](Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 -ErrorAction Stop) } catch {}
     }
     return $result
@@ -94,6 +94,7 @@ public static class StorageDialogTest {
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     public static IntPtr Find(uint pid, string titlePart) {
         IntPtr result=IntPtr.Zero;
@@ -105,6 +106,18 @@ public static class StorageDialogTest {
             result=hwnd; return false;
         }, IntPtr.Zero);
         return result;
+    }
+    public static string Inspect(uint pid) {
+        var result=new StringBuilder();
+        EnumWindows((hwnd,_)=>{
+            uint owner; GetWindowThreadProcessId(hwnd,out owner);
+            if(owner!=pid) return true;
+            var text=new StringBuilder(512); var name=new StringBuilder(128);
+            GetWindowText(hwnd,text,text.Capacity); GetClassName(hwnd,name,name.Capacity);
+            result.AppendLine($"hwnd={hwnd} visible={IsWindowVisible(hwnd)} class={name} title={text}");
+            return true;
+        },IntPtr.Zero);
+        return result.ToString();
     }
     public static bool Close(IntPtr hwnd) { return PostMessage(hwnd,0x0010,IntPtr.Zero,IntPtr.Zero); }
 }
@@ -146,7 +159,13 @@ try {
     Move-Item -LiteralPath $resolved -Destination $offline
     $before=Log-Snapshot
     $main=Start-Process -FilePath $newExe -WindowStyle Hidden -PassThru
-    Wait-Until { $main.Refresh(); if($main.HasExited){throw "Missing-directory app unexpectedly exited $($main.ExitCode)"}; [StorageDialogTest]::Find($main.Id,'Storage unavailable') -ne [IntPtr]::Zero } 'Native startup error dialog not visible'
+    try {
+        Wait-Until { $main.Refresh(); if($main.HasExited){throw "Missing-directory app unexpectedly exited $($main.ExitCode)"}; [StorageDialogTest]::Find($main.Id,'Storage unavailable') -ne [IntPtr]::Zero } 'Native startup error dialog not visible'
+    } catch {
+        Write-Host "Outage process windows (including hidden):`n$([StorageDialogTest]::Inspect($main.Id))"
+        Write-Host "Outage app logs:`n$(New-Log $before)"
+        throw
+    }
     $secondary=Start-Process -FilePath $newExe -WindowStyle Hidden -PassThru
     if (!$secondary.WaitForExit(30000)){throw 'Blocked second instance did not exit'}
     if ([StorageDialogTest]::Find($main.Id,'Paste3000 Preference') -ne [IntPtr]::Zero){throw 'Opened preferences during failed startup'}
