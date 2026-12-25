@@ -5,7 +5,6 @@
 //! - 缺字段兼容：`Settings` 各结构体都 `#[serde(default)]`，新版本新增字段不影响旧文件。
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
@@ -167,7 +166,7 @@ impl SettingsStore {
     pub fn replace_from_file(&self, path: &Path) -> Result<Settings> {
         let content =
             fs::read_to_string(path).with_context(|| format!("failed to read {path:?}"))?;
-        let next: Settings = serde_json::from_str(&content)
+        let next = paste3000_core::settings_file::parse(&content)
             .map_err(|err| AppError::Other(anyhow::anyhow!("invalid settings file: {err}")))?;
 
         validate_settings(&next)?;
@@ -227,15 +226,8 @@ fn default_settings_with_system_locale() -> Settings {
 /// 读取过程中遇到 IO/解析错误会打 warn，并返回 `Settings::default()` 包装在 `Some` 里——
 /// 这条路径表示「文件存在但坏了」，不要当成首次启动覆盖系统 locale。
 fn load_from_disk(path: &Path) -> Option<Settings> {
-    if !path.exists() {
-        return None;
-    }
-
-    match fs::read_to_string(path).and_then(|content| {
-        serde_json::from_str::<Settings>(&content)
-            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))
-    }) {
-        Ok(settings) => Some(settings),
+    match paste3000_core::settings_file::read(path) {
+        Ok(value) => value,
         Err(err) => {
             log::warn!("settings file {path:?} unreadable, using defaults: {err}");
             Some(Settings::default())
@@ -243,21 +235,9 @@ fn load_from_disk(path: &Path) -> Option<Settings> {
     }
 }
 
-/// 写入策略：把新内容写到 tmp 后 rename 成主文件；rename 在同一文件系统下是原子的。
 fn write_atomic(path: &Path, settings: &Settings) -> Result<()> {
-    let json = serde_json::to_string_pretty(settings).context("failed to serialize settings")?;
-
-    let tmp = path.with_extension("json.tmp");
-    {
-        let mut file = fs::File::create(&tmp)
-            .with_context(|| format!("failed to create tmp settings at {tmp:?}"))?;
-        file.write_all(json.as_bytes())
-            .with_context(|| format!("failed to write tmp settings at {tmp:?}"))?;
-        file.sync_all().ok();
-    }
-    fs::rename(&tmp, path)
-        .with_context(|| format!("failed to promote tmp settings to {path:?}"))?;
-    Ok(())
+    paste3000_core::settings_file::write_atomic(path, settings)
+        .map_err(|error| AppError::Other(anyhow::Error::new(error)))
 }
 
 /// 校验设置之间的跨字段约束，避免非法配置写入磁盘。

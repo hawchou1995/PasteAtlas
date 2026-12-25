@@ -8,6 +8,7 @@ pub mod image_text;
 pub mod ocr_layout;
 pub mod secrets;
 pub mod settings;
+pub mod settings_file;
 pub mod theme_css;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
