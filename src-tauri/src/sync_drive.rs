@@ -229,6 +229,23 @@ fn verify_created_lookup(
     }
 }
 
+fn upload_url() -> Result<Url> {
+    let mut endpoint = Url::parse(DRIVE_UPLOAD).map_err(|_| failure("Invalid Drive endpoint"))?;
+    endpoint.query_pairs_mut().append_pair("uploadType", "multipart").append_pair("fields", FIELDS);
+    Ok(endpoint)
+}
+
+fn download_url(file_id: &str) -> Result<Url> {
+    if file_id.is_empty() || file_id.len() > 256 ||
+        !file_id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) {
+        return Err(failure("Invalid Drive file identity"));
+    }
+    let mut endpoint = Url::parse(&format!("{DRIVE_FILES}/{file_id}"))
+        .map_err(|_| failure("Invalid Drive endpoint"))?;
+    endpoint.query_pairs_mut().append_pair("alt", "media");
+    Ok(endpoint)
+}
+
 pub(crate) async fn put_snapshot(request: DriveRequest, ciphertext: &[u8]) -> Result<()> {
     if !envelope_valid(ciphertext) {
         return Err(failure("Invalid encrypted snapshot"));
@@ -243,8 +260,7 @@ pub(crate) async fn put_snapshot(request: DriveRequest, ciphertext: &[u8]) -> Re
     let (boundary, body) = multipart(&name, ciphertext)?;
     let response = response_bytes(
         client
-            .post(DRIVE_UPLOAD)
-            .query(&[("uploadType", "multipart"), ("fields", FIELDS)])
+            .post(upload_url()?)
             .header(AUTHORIZATION, auth.clone())
             .header(CONTENT_TYPE, format!("multipart/related; boundary={boundary}"))
             .body(body),
@@ -270,11 +286,10 @@ pub(crate) async fn get_snapshot(request: DriveRequest) -> Result<Vec<u8>> {
         .ok_or_else(|| failure("Drive snapshot not found in appDataFolder"))?;
     let size = file.validated_size(&name)?;
     // Only ID from the exact appDataFolder query, validated above.
-    let endpoint = format!("{DRIVE_FILES}/{}", file.id);
+    let endpoint = download_url(&file.id)?;
     let body = response_bytes(
         client
             .get(endpoint)
-            .query(&[("alt", "media")])
             .header(AUTHORIZATION, auth),
         MAX_ENVELOPE_BYTES,
     )
@@ -307,6 +322,20 @@ mod tests {
         assert!(!target.contains("synthetic-token"));
         assert!(request("../escape?x=1", "synthetic-token").reviewed_target(false).is_err());
         assert!(request(SID, "token\r\ninvalid").reviewed_target(true).is_err());
+    }
+
+    #[test]
+    fn transfer_urls_use_only_fixed_official_parameters() {
+        let upload = upload_url().unwrap();
+        assert_eq!(upload.host_str(), Some("www.googleapis.com"));
+        let fields: std::collections::HashMap<_, _> = upload.query_pairs().into_owned().collect();
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields.get("uploadType").map(String::as_str), Some("multipart"));
+        assert_eq!(fields.get("fields").map(String::as_str), Some(FIELDS));
+        let download = download_url("synthetic-id").unwrap();
+        assert_eq!(download.path(), "/drive/v3/files/synthetic-id");
+        assert_eq!(download.query(), Some("alt=media"));
+        assert!(download_url("../escape").is_err());
     }
 
     #[test]
