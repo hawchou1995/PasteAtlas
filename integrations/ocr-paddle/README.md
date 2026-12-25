@@ -137,3 +137,7 @@ at normal and compact low-contrast sizes. Both engines see identical pixels.
 Reports distinguish exact line match/order, strict/whitespace-normalized CER,
 elapsed time and peak memory. WinRT language-pack availability is recorded;
 unavailable baseline means no performance or accuracy superiority claim.
+
+## Optional CTC token geometry (candidate 0.1.1)
+
+`paste3000-ocr-paddle.exe small --token-geometry` accepts the same bounded PNG and adds optional source-pixel token quadrilaterals. The default command retains the existing line-only format. Captured CTC alignment is an estimate; a dictionary token may contain multiple graphemes and is not an exact glyph contour. Invalid, mismatched or oversized optional geometry falls back to line boxes without changing recognized text. This candidate is separate from the current app-pinned worker; do not update the host digest until candidate inference and geometry checks pass.

@@ -17,6 +17,10 @@ on:
         description: "Build and verify optional official PP-OCRv6 worker in Windows guest"
         type: boolean
         default: false
+      paddle_token_geometry:
+        description: "Test new candidate worker optional CTC-token quadrilaterals"
+        type: boolean
+        default: false
       paddle_pinned_retest:
         description: "Measure bilingual recognition of the exact app-pinned worker pack"
         type: boolean
@@ -232,7 +236,7 @@ jobs:
           if ('${{ inputs.paddle_pinned_retest }}' -eq 'true'){
             ./test-model-guest.ps1 -Preset small -Bilingual -ExistingVerifiedPack -Documents:$('${{ inputs.paddle_document_fixture }}' -eq 'true')
           }else{
-            ./test-model-guest.ps1 -Preset small -Bilingual
+            ./test-model-guest.ps1 -Preset small -Bilingual -TokenGeometry:$('${{ inputs.paddle_token_geometry }}' -eq 'true')
           }
           Copy-Item -LiteralPath guest-model-smoke.json -Destination guest-small.json
       - name: Verified optional plugin packs
@@ -260,6 +264,7 @@ jobs:
             integrations/ocr-paddle/dependency-tree.txt
             integrations/ocr-paddle/worker-sha256.json
             integrations/ocr-paddle/guest-small.json
+            integrations/ocr-paddle/guest-token-geometry-report.json
             integrations/ocr-paddle/guest-bilingual-*.png
             integrations/ocr-paddle/guest-bilingual-report.json
             integrations/ocr-paddle/guest-document-*.png

@@ -20,6 +20,7 @@ const MAX_PIXELS: u64 = 12_000_000;
 const MAX_TEXT: usize = 16 * 1024;
 const MAX_LINES: usize = 2000;
 const MAX_OUTPUT: usize = 512 * 1024;
+const MAX_TOKENS: usize = 4096;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +46,13 @@ struct Asset {
 }
 
 #[derive(Serialize)]
+struct TokenBox {
+    text: String,
+    score: f32,
+    points: [[f32; 2]; 4],
+}
+
+#[derive(Serialize)]
 struct Word {
     text: String,
     x: f32,
@@ -52,6 +60,8 @@ struct Word {
     width: f32,
     height: f32,
     confidence: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tokens: Option<Vec<TokenBox>>,
 }
 
 #[derive(Serialize)]
@@ -62,6 +72,8 @@ struct Response {
     height: u32,
     // One axis-aligned bounding box per detected text line, not per individual word.
     words: Vec<Word>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token_geometry: Option<&'static str>,
 }
 
 fn read_input(reader: impl Read) -> Result<Vec<u8>> {
@@ -145,7 +157,20 @@ fn verified_asset(root: &Path, model: &Model, name: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn recognize(preset: &str, input: &[u8]) -> Result<Response> {
+/// Bound and clip source coordinates; collapsed or malformed quads are not usable.
+fn bounded_quad(mut points: [[f32; 2]; 4], width: u32, height: u32) -> Option<[[f32; 2]; 4]> {
+    for point in &mut points {
+        if !point.iter().all(|value| value.is_finite()) { return None; }
+        point[0] = point[0].clamp(0.0, width as f32);
+        point[1] = point[1].clamp(0.0, height as f32);
+    }
+    let area = (0..4).map(|i| {
+        let a = points[i]; let b = points[(i+1)%4]; a[0] as f64 * b[1] as f64 - a[1] as f64 * b[0] as f64
+    }).sum::<f64>().abs() / 2.0;
+    (area > 0.01).then_some(points)
+}
+
+fn recognize(preset: &str, input: &[u8], geometry: bool) -> Result<Response> {
     let image = decoded_png(input)?;
     let (width, height) = image.dimensions();
     let model = manifest_model(preset)?;
@@ -169,13 +194,14 @@ fn recognize(preset: &str, input: &[u8]) -> Result<Response> {
         .build()?;
     let view = ImageView::new(image.as_raw(), width as usize, height as usize, 0, PixelFormat::Rgb24)?;
     let mut request = plan.request()?;
-    let result = request.run(view, RunOptions::default())?.try_to_owned()?;
+    let result = request.run(view, RunOptions { capture_spans: geometry, ..RunOptions::default() })?.try_to_owned()?;
     if result.lines.len() > MAX_LINES || result.text.len() > MAX_TEXT {
         return Err("OCR result too large".into());
     }
 
     let mut words = Vec::with_capacity(result.lines.len());
     let mut total = 0usize;
+    let mut token_total = 0usize;
     for line in result.lines {
         let points = line.detection.points;
         if !line.recognition_score.is_finite() ||
@@ -200,23 +226,46 @@ fn recognize(preset: &str, input: &[u8]) -> Result<Response> {
         if total > MAX_TEXT {
             return Err("OCR result too large".into());
         }
+        let tokens = if geometry {
+            line.estimate_character_boxes().ok().and_then(|boxes| {
+                if boxes.is_empty() || boxes.len() > MAX_TOKENS.saturating_sub(token_total) { return None; }
+                // A CTC token may contain more than one user-perceived grapheme.
+                // Never attach a partial or mismatched alignment to a recognized line.
+                if boxes.iter().map(|b| b.text).collect::<String>() != line.text { return None; }
+                let tokens = boxes.into_iter().map(|b| {
+                    if b.text.is_empty() || b.text.len() > 64 || !b.score.is_finite() || !(0.0..=1.0).contains(&b.score) { return None; }
+                    Some(TokenBox { text: b.text.to_owned(), score: b.score, points: bounded_quad(b.points, width, height)? })
+                }).collect::<Option<Vec<_>>>()?;
+                token_total += tokens.len();
+                Some(tokens)
+            })
+        } else { None };
         words.push(Word { text: line.text, x, y, width: right - x, height: bottom - y,
-            confidence: line.recognition_score.clamp(0.0, 1.0) });
+            confidence: line.recognition_score.clamp(0.0, 1.0), tokens });
     }
     let text = words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join("\n");
-    Ok(Response { version: 1, text, width, height, words })
+    Ok(Response { version: 1, text, width, height, words, token_geometry: geometry.then_some("ctc-estimate") })
 }
 
 fn run() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let preset = args.next().ok_or("preset required")?;
-    if args.next().is_some() {
-        return Err("unexpected arguments".into());
-    }
+    let geometry = match args.next().as_deref() {
+        None => false,
+        Some("--token-geometry") => true,
+        _ => return Err("unexpected arguments".into()),
+    };
+    if args.next().is_some() { return Err("unexpected arguments".into()); }
     manifest_model(&preset)?;
     let input = read_input(io::stdin().lock())?;
-    let result = recognize(&preset, &input)?;
-    let output = serde_json::to_vec(&result)?;
+    let mut result = recognize(&preset, &input, geometry)?;
+    let mut output = serde_json::to_vec(&result)?;
+    // Large optional geometry falls back to line boxes; original protocol limit stays unchanged.
+    if geometry && output.len() > MAX_OUTPUT {
+        for word in &mut result.words { word.tokens = None; }
+        result.token_geometry = Some("line-fallback");
+        output = serde_json::to_vec(&result)?;
+    }
     if output.len() > MAX_OUTPUT {
         return Err("OCR output exceeds protocol limit".into());
     }
@@ -238,6 +287,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn geometry_quads_reject_nonfinite_and_collapsed_points() {
+        assert!(bounded_quad([[0.,0.],[2.,0.],[2.,2.],[0.,2.]], 10, 10).is_some());
+        assert!(bounded_quad([[f32::NAN,0.],[2.,0.],[2.,2.],[0.,2.]], 10, 10).is_none());
+        assert!(bounded_quad([[20.,0.],[21.,0.],[21.,2.],[20.,2.]], 10, 10).is_none());
+        assert_eq!(bounded_quad([[-1.,0.],[2.,0.],[2.,2.],[-1.,2.]], 10, 10).unwrap()[0], [0.,0.]);
+    }
 
     #[test]
     fn manifest_has_only_expected_pins() {

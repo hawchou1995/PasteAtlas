@@ -1,4 +1,4 @@
-param([ValidateSet('tiny','small','medium')][string]$Preset='tiny',[switch]$Bilingual,[switch]$ExistingVerifiedPack,[switch]$Documents)
+param([ValidateSet('tiny','small','medium')][string]$Preset='tiny',[switch]$Bilingual,[switch]$ExistingVerifiedPack,[switch]$Documents,[switch]$TokenGeometry)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This model/inference smoke test is only allowed on a disposable GitHub-hosted Windows runner.'
@@ -119,10 +119,11 @@ try {
     $png=$ms.ToArray()
 } finally {$ms.Dispose();$font.Dispose();$gfx.Dispose();$img.Dispose()}
 
-function Run-Worker([byte[]]$Payload){
+function Run-Worker([byte[]]$Payload,[switch]$WithGeometry){
     $si=[Diagnostics.ProcessStartInfo]::new()
     $si.FileName=$exe
     $si.ArgumentList.Add($Preset)
+    if($WithGeometry){$si.ArgumentList.Add("--token-geometry")}
     $si.UseShellExecute=$false
     $si.CreateNoWindow=$true
     $si.RedirectStandardInput=$true
@@ -172,6 +173,34 @@ foreach($word in $result.words){
 $report=[ordered]@{preset=$Preset;scope='one synthetic English screenshot; not general OCR quality';assetBytes=($model.files|Measure-Object size -Sum).Sum;verifiedAssets=$model.files.Count;elapsedMs=$good.elapsedMs;sampledPeakPrivateBytes=$good.sampledPeakPrivateBytes;sampledPeakWorkingSetBytes=$good.sampledPeakWorkingSetBytes;result=$result}
 $report|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $PSScriptRoot 'guest-model-smoke.json') -Encoding utf8
 $report|ConvertTo-Json -Depth 8
+function Test-TokenGeometry([byte[]]$Payload,$Baseline,[int]$Width,[int]$Height,[string]$Name){
+    $probe=Run-Worker $Payload -WithGeometry
+    if($probe.exitCode -ne 0){throw 'Optional token geometry inference failed'}
+    $doc=$probe.stdout|ConvertFrom-Json
+    if($doc.version -ne 1 -or $doc.width -ne $Width -or $doc.height -ne $Height -or $doc.token_geometry -ne 'ctc-estimate'){throw 'Token geometry schema invalid'}
+    if($doc.text -cne $Baseline.text){throw 'Capturing token geometry altered recognized text'}
+    $covered=0;$total=0
+    foreach($word in $doc.words){
+        if(!$word.tokens){continue}
+        $covered++
+        if(($word.tokens.text -join '') -cne $word.text){throw 'Token text does not map to line'}
+        foreach($token in $word.tokens){
+            $total++
+            if($token.points.Count -ne 4 -or $token.score -lt 0 -or $token.score -gt 1){throw 'Invalid token shape/score'}
+            foreach($point in $token.points){
+                if($point.Count -ne 2 -or ![double]::IsFinite($point[0]) -or ![double]::IsFinite($point[1]) -or $point[0] -lt 0 -or $point[0] -gt $Width -or $point[1] -lt 0 -or $point[1] -gt $Height){throw 'Token geometry out of bounds'}
+            }
+        }
+    }
+    if($covered -lt 1 -or $total -lt 1 -or $total -gt 4096){throw 'No usable bounded token geometry'}
+    [ordered]@{fixture=$Name;scope='CTC token quadrilaterals are estimated, not exact glyph shapes';lines=$doc.words.Count;alignedLines=$covered;tokens=$total;elapsedMs=$probe.elapsedMs;sampledPeakWorkingSetBytes=$probe.sampledPeakWorkingSetBytes;result=$doc}
+}
+if($TokenGeometry){
+    if($ExistingVerifiedPack){throw 'Do not request unverified geometry from the app-pinned worker'}
+    $tokenReports=@(Test-TokenGeometry $png $result 600 200 'english')
+}
 if($Documents -and !$ExistingVerifiedPack){throw 'Documents benchmark requires exact app-pinned pack'}
 if($Bilingual -or $Documents){. (Join-Path $PSScriptRoot 'test-bilingual-guest.ps1')}
 if($Documents){. (Join-Path $PSScriptRoot 'test-documents-guest.ps1')}
+
+if($TokenGeometry){$tokenReports|ConvertTo-Json -Depth 15|Set-Content -LiteralPath (Join-Path $PSScriptRoot "guest-token-geometry-report.json") -Encoding utf8}

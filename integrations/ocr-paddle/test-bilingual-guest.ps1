@@ -66,6 +66,7 @@ foreach($fixture in $fixtures){
     if($paddle.exitCode -ne 0){throw 'Bilingual worker failed'}
     $result=$paddle.stdout|ConvertFrom-Json
     if($result.version -ne 1 -or $result.width -ne $fixture.width -or $result.height -ne $fixture.height){throw 'Bilingual worker invalid geometry'}
+    if($TokenGeometry){$tokenReports+=Test-TokenGeometry ([IO.File]::ReadAllBytes($pngPath)) $result $fixture.width $fixture.height $fixture.name}
     # Windows OCR baseline uses the same pixels; no package install on either host or CI.
     # If the hosted runner lacks Simplified Chinese OCR, record unavailable, not an accuracy win.
     $baseline=& powershell.exe -NoLogo -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'test-winrt-guest.ps1') -Fixture $fixture.name
