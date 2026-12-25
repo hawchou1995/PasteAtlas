@@ -127,12 +127,13 @@ try {
   if($windows.Count -eq 1){return $windows[0]}
  } 'visible Paste3000 clipboard window'
  Invoke-Button $root 'Select text on image'
- [void](Wait-For {Find-UI $root 'Select all' ([Windows.Automation.ControlType]::Button)} 'OCR completed and image ready' 100)
+ $dialog=Wait-For {Find-UI $root 'Select text on image' ([Windows.Automation.ControlType]::Window)} 'unique image selection dialog'
+ [void](Wait-For {Find-UI $dialog 'Select all' ([Windows.Automation.ControlType]::Button)} 'OCR completed and image ready' 100)
  $canvas=Wait-For {
   # The rendered source image and SVG text overlay have the same accessible
   # name. Only accept them as one target when their actual screen bounds agree.
   $cond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Select text on image')
-  $images=@($root.FindAll([Windows.Automation.TreeScope]::Descendants,$cond) | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Image -and !$_.Current.IsOffscreen})
+  $images=@($dialog.FindAll([Windows.Automation.TreeScope]::Descendants,$cond) | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Image -and !$_.Current.IsOffscreen})
   if($images.Count -eq 1){return $images[0]}
   if($images.Count -eq 2){
     $a=$images[0].Current.BoundingRectangle;$b=$images[1].Current.BoundingRectangle
@@ -153,12 +154,14 @@ try {
  [void][SelectionGuestInput]::SetCursorPos($sx,$sy)
  [SelectionGuestInput]::Mouse($true)
  try{for($i=1;$i -le 12;$i++){[void][SelectionGuestInput]::SetCursorPos([int]($sx+($ex-$sx)*$i/12),[int]($sy+($ey-$sy)*$i/12));Start-Sleep -Milliseconds 30}}finally{[SelectionGuestInput]::Mouse($false)}
- Invoke-Button $root 'Copy'
+ [void](Wait-For {Find-UI $dialog 'Selected 4 characters' ([Windows.Automation.ControlType]::Text)} 'exact four-character selection' 10)
+ Screenshot 'selected-substring.png'
+ Invoke-Button $dialog 'Copy'
  [void](Wait-For {[Windows.Forms.Clipboard]::ContainsText() -and [Windows.Forms.Clipboard]::GetText() -ceq $target} 'clipboard equals exact Chinese substring' 15)
  Screenshot 'copied-substring.png'
- Invoke-Button $root 'Highlight'
+ Invoke-Button $dialog 'Highlight'
  Screenshot 'highlight.png'
- Invoke-Button $root 'Undo mark'
+ Invoke-Button $dialog 'Undo mark'
  Screenshot 'undo.png'
  $after=(Get-FileHash -LiteralPath $origin.FullName -Algorithm SHA256).Hash
  if($before -ne $after){throw 'Original saved image changed after annotation undo'}
