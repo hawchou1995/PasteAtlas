@@ -91,6 +91,46 @@ mod startup_tests {
     }
 }
 
+const STORAGE_ERROR_TITLE: &str = "Paste3000 — 数据目录不可用 / Storage unavailable";
+
+// A hidden Windows launch (STARTF_USESHOWWINDOW / SW_HIDE) can hide the first
+// native message box even though the non-blocking dialog API successfully creates
+// it. Restore only our own exact startup-error dialog, never the ordinary UI.
+#[cfg(target_os = "windows")]
+fn ensure_storage_error_visible() {
+    use std::{thread, time::{Duration, Instant}};
+    use winapi::um::{
+        processthreadsapi::GetCurrentProcessId,
+        winuser::{FindWindowW, GetWindowThreadProcessId, IsWindowVisible, ShowWindowAsync, SW_SHOWNORMAL},
+    };
+
+    thread::spawn(|| {
+        let class: Vec<u16> = "#32770".encode_utf16().chain(std::iter::once(0)).collect();
+        let title: Vec<u16> = STORAGE_ERROR_TITLE.encode_utf16().chain(std::iter::once(0)).collect();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let own_pid = unsafe { GetCurrentProcessId() };
+        while Instant::now() < deadline {
+            // The UTF-16 strings are NUL-terminated and live for this entire call.
+            // Only a window belonging to this process is eligible for restoration.
+            unsafe {
+                let dialog = FindWindowW(class.as_ptr(), title.as_ptr());
+                if !dialog.is_null() {
+                    let mut owner = 0;
+                    GetWindowThreadProcessId(dialog, &mut owner);
+                    if owner == own_pid {
+                        if IsWindowVisible(dialog) != 0 {
+                            return;
+                        }
+                        ShowWindowAsync(dialog, SW_SHOWNORMAL);
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        log::warn!("storage error dialog visibility was not confirmed");
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     admin::handle_startup_auto_elevation();
@@ -302,9 +342,11 @@ pub fn run() {
                     .message(format!(
                         "无法打开 Paste3000 的数据目录。请恢复原数据目录或修复存储配置后重新启动。程序没有切换到默认目录，也没有初始化新的剪贴板数据库。\n\nCould not open the Paste3000 data folder. Restore the configured folder and restart. No fallback history has been initialized.\n\n{err:#}"
                     ))
-                    .title("Paste3000 — 数据目录不可用 / Storage unavailable")
+                    .title(STORAGE_ERROR_TITLE)
                     .kind(MessageDialogKind::Error)
                     .show(move |_| exit_handle.exit(1));
+                #[cfg(target_os = "windows")]
+                ensure_storage_error_visible();
                 return Ok(());
             }
 
