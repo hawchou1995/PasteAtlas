@@ -641,12 +641,25 @@ mod tests {
             let has_tokens=result.words.iter().any(|w| !w.tokens.is_empty());
             assert_eq!(has_tokens,capture && expected == WorkerKind::TokenGeometry);
             if has_tokens {
-                let spans=super::super::image_selection_spans(&result).unwrap();
+                let mut spans=super::super::image_selection_spans(&result).unwrap();
                 assert!(spans.iter().any(|s| s.token_geometry), "fixture has no usable horizontal token geometry");
                 let model=super::super::selection_model(&spans,result.width,result.height,super::super::OcrProvider::PaddleV6).unwrap();
                 let last=spans.len()-1;
                 let selected=model.select(paste3000_core::image_text::TextAnchor{span:0,boundary:0},paste3000_core::image_text::TextAnchor{span:last,boundary:model.span_grapheme_count(last).unwrap()}).unwrap();
                 assert!(selected.text.contains("SAMPLE 42") && selected.text.contains("NAME BOX"));
+                // Only the disposable guest test writes this synthetic fixture.
+                if let Some(path) = std::env::var_os("PASTE3000_TEST_PADDLE_SELECTION_REPORT") {
+                    for (i, span) in spans.iter_mut().enumerate() {
+                        span.grapheme_count = model.span_grapheme_count(i).unwrap();
+                    }
+                    let precision = if spans.iter().all(|s| s.token_geometry) { "token" } else { "mixed" };
+                    let report=serde_json::json!({
+                        "width":result.width, "height":result.height,
+                        "precision":precision, "spans":spans, "fullText":selected.text,
+                        "scope":"actual host OCR model and selected synthetic sample; no native GUI or user clipboard"
+                    });
+                    fs::write(path,serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+                }
             }
         }
         assert!(recognize_at(&plugin, PaddlePreset::Small, vec![1, 2, 3]).is_err());

@@ -122,9 +122,20 @@ jobs:
             if ((Get-FileHash -LiteralPath $pack -Algorithm SHA256).Hash.ToLowerInvariant() -ne $candidate.sha) { throw 'Candidate pack digest mismatch' }
             $env:PASTE3000_TEST_PADDLE_PACK=$pack
             $env:PASTE3000_TEST_PADDLE_TOKEN_PACK=$candidate.token
+            if ($candidate.token -eq '1') {
+              New-Item -ItemType Directory -Path image-selection-host-qa -Force | Out-Null
+              $env:PASTE3000_TEST_PADDLE_SELECTION_REPORT=Join-Path (Resolve-Path image-selection-host-qa).Path 'host-selection.json'
+              Copy-Item -LiteralPath $fixture -Destination image-selection-host-qa/source.png
+            }
             cargo test --locked --manifest-path src-tauri/Cargo.toml verified_small_pack_guest_install_recognize_uninstall -- --ignored --nocapture
             if ($LASTEXITCODE) { throw 'Paddle pack lifecycle regression failed' }
           }
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.paddle_token_lifecycle }}
+        with:
+          name: Paste3000-host-image-selection-fixture
+          path: image-selection-host-qa/
+          if-no-files-found: error
       - run: pnpm tauri build --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
