@@ -13,6 +13,10 @@ on:
         description: "Measure bilingual recognition of the exact app-pinned worker pack"
         type: boolean
         default: false
+      paddle_document_fixture:
+        description: "Evaluate synthetic table, receipt and invoice with exact pinned worker"
+        type: boolean
+        default: false
       paddle_lifecycle:
         description: "Verify the pinned Small pack lifecycle in disposable Windows guest"
         type: boolean
@@ -161,7 +165,7 @@ jobs:
           Get-FileHash -LiteralPath (Join-Path $root 'paste3000-ocr-paddle.exe') -Algorithm SHA256|ConvertTo-Json|Set-Content worker-sha256.json
           Copy-Item -LiteralPath ../../paddle-pinned-retest/dependency-tree.txt -Destination dependency-tree.txt
       - name: Try official Windows Chinese OCR language capability (guest only)
-        if: ${{ inputs.paddle_pinned_retest }}
+        if: ${{ inputs.paddle_pinned_retest && !inputs.paddle_document_fixture }}
         timeout-minutes: 8
         continue-on-error: true
         shell: pwsh
@@ -180,7 +184,7 @@ jobs:
         working-directory: integrations/ocr-paddle
         run: |
           if ('${{ inputs.paddle_pinned_retest }}' -eq 'true'){
-            ./test-model-guest.ps1 -Preset small -Bilingual -ExistingVerifiedPack
+            ./test-model-guest.ps1 -Preset small -Bilingual -ExistingVerifiedPack -Documents:$('${{ inputs.paddle_document_fixture }}' -eq 'true')
           }else{
             ./test-model-guest.ps1 -Preset small -Bilingual
           }
@@ -212,5 +216,7 @@ jobs:
             integrations/ocr-paddle/guest-small.json
             integrations/ocr-paddle/guest-bilingual-*.png
             integrations/ocr-paddle/guest-bilingual-report.json
+            integrations/ocr-paddle/guest-document-*.png
+            integrations/ocr-paddle/guest-document-report.json
             integrations/ocr-paddle/paste3000-ocr-*.zip
           if-no-files-found: warn

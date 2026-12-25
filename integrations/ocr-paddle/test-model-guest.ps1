@@ -1,4 +1,4 @@
-param([ValidateSet('tiny','small','medium')][string]$Preset='tiny',[switch]$Bilingual,[switch]$ExistingVerifiedPack)
+param([ValidateSet('tiny','small','medium')][string]$Preset='tiny',[switch]$Bilingual,[switch]$ExistingVerifiedPack,[switch]$Documents)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'This model/inference smoke test is only allowed on a disposable GitHub-hosted Windows runner.'
@@ -172,4 +172,6 @@ foreach($word in $result.words){
 $report=[ordered]@{preset=$Preset;scope='one synthetic English screenshot; not general OCR quality';assetBytes=($model.files|Measure-Object size -Sum).Sum;verifiedAssets=$model.files.Count;elapsedMs=$good.elapsedMs;sampledPeakPrivateBytes=$good.sampledPeakPrivateBytes;sampledPeakWorkingSetBytes=$good.sampledPeakWorkingSetBytes;result=$result}
 $report|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $PSScriptRoot 'guest-model-smoke.json') -Encoding utf8
 $report|ConvertTo-Json -Depth 8
-if($Bilingual){. (Join-Path $PSScriptRoot 'test-bilingual-guest.ps1')}
+if($Documents -and !$ExistingVerifiedPack){throw 'Documents benchmark requires exact app-pinned pack'}
+if($Bilingual -or $Documents){. (Join-Path $PSScriptRoot 'test-bilingual-guest.ps1')}
+if($Documents){. (Join-Path $PSScriptRoot 'test-documents-guest.ps1')}
