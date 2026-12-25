@@ -92,3 +92,7 @@ fixture, not native application timings. The added index costs 328/1008 KiB at
 The SQL migration preserves FTS indexing on actual search-text/note and rowid
 changes; metadata-only changes no longer rebuild trigrams. Native startup,
 background CPU/private memory and UI latency still require separate guest runs.
+Root integration repeat at 30k rows: 5.8909 → 0.3095 ms (19.0x);
+100 metadata reuses 3.4015 → 0.4450 ms (7.6x). Both runs remove the
+temporary sort and retain an index-backed scan. Report the measured range,
+not one exact global multiplier.
