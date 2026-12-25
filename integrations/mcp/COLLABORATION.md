@@ -27,9 +27,8 @@ While the grant is active, the agent can:
   sample locally before applying. Rules apply only to future non-sensitive
   captures, not existing history or manually grouped items.
 - draft_extension_pack validates a data-only pack against the current app version and queues its canonical manifest for review. preview_extension_pack validates and previews only a caller-supplied synthetic fixture; no model execution or arbitrary code. See PACKS.md.
-- draft_theme, draft_plugin: submit inert draft text/metadata. The initial
-  collaboration release supports review/dismiss only; these are not installed,
-  executed or applied by the helper.
+- draft_theme: propose a CSS theme draft. The app validates it with the same local CSS validator, shows synthetic light/dark previews plus the old/new CSS in an explicit native confirmation, rechecks that the prior theme is unchanged and applies only after consuming an active proposal. The helper cannot apply CSS.
+- draft_plugin: inert plugin metadata only; extension packs may be reviewed or dismissed, never installed or executed by the helper.
 
 A successful draft tool call creates one exclusive pending slot; it cannot
 overwrite a previously pending draft. In the app, choose Check pending
@@ -55,7 +54,7 @@ after an agent receives results; a cloud model or client may retain them.
 
 This is a safe collaboration foundation, not unrestricted clipboard access:
 no unrestricted history search, full clipboard snapshots, file/image reading,
-deletion, arbitrary writes, theme installation or executable plugins are provided.
+deletion, arbitrary writes, arbitrary CSS execution, or executable plugins are provided.
 Only plain text from a known allowed source, a visible selected group, and
 non-sensitive entries can be reviewed. Known password managers, excluded/unknown
 sources, secret-shaped text, OTP-like numbers and deceptive control characters

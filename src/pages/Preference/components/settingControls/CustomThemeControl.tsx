@@ -13,8 +13,8 @@ import {
   exampleThemeCss,
   MAX_THEME_CSS_BYTES,
   type ThemeMode,
-  themeSurfaceStyle,
 } from "@/styles/customTheme";
+import { ThemeSample } from "./ThemeSample";
 
 interface Props {
   disabled: boolean;
@@ -186,28 +186,7 @@ const CustomThemeControl: FC<Props> = ({ disabled, css }) => {
               value={mode}
             />
           </div>
-          <div
-            className="atlas-shell"
-            style={themeSurfaceStyle(mode, valid, true)}
-          >
-            <div className="atlas-masthead flex items-center px-3">
-              <span className="atlas-wordmark">
-                {t(`${prefix}sampleHeading`)}
-              </span>
-            </div>
-            <div className="flex flex-col gap-2 p-3">
-              <div className="atlas-card">{t(`${prefix}sample`)}</div>
-              <div className="atlas-card" data-theme-preview-selected="true">
-                {t(`${prefix}sampleSelected`)}
-              </div>
-            </div>
-            <div className="atlas-footer flex items-center px-3">
-              <span className="atlas-status flex items-center gap-1.5">
-                <span aria-hidden="true" className="atlas-signal" />
-                {t(`${prefix}sampleStatus`)}
-              </span>
-            </div>
-          </div>
+          <ThemeSample mode={mode} tokens={valid} />
         </div>
       </Modal>
     </>

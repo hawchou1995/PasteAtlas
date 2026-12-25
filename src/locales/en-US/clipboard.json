@@ -91,7 +91,7 @@
     "grant": "Enable for 10 minutes",
     "granted": "Share enabled for ten minutes.",
     "grantWarning": "Allow a trusted local agent to read only the selected group metadata and exact text below, and submit one pending draft? No changes are applied automatically.",
-    "inert": "This is a draft only. Theme and plugin application are not supported in this collaboration phase.",
+    "inert": "This draft cannot be applied. Extension packs are review-only; invalid theme drafts must be corrected.",
     "loadCandidates": "Load local safe candidates",
     "match": "Sample matched the proposed rule.",
     "noMatch": "Sample does not match.",

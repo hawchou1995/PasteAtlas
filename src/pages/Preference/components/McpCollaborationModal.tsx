@@ -18,9 +18,16 @@ import {
   previewCategoryRules,
   updateClipboardGroup,
   updateSettings,
+  type ValidatedThemeCss,
+  validateThemeCss,
 } from "@/commands";
 import { settingsState } from "@/stores/settings";
 import type { ClipboardGroupRecord } from "@/types/clipboard";
+import {
+  commitReviewedTheme,
+  type ReviewedTheme,
+} from "../services/reviewedTheme";
+import { ThemeSample } from "./settingControls/ThemeSample";
 
 interface Props {
   groups: ClipboardGroupRecord[];
@@ -44,6 +51,9 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
   );
   const [sample, setSample] = useState("");
   const [preview, setPreview] = useState<string>();
+  const [themeReview, setThemeReview] = useState<
+    (ReviewedTheme & { tokens: ValidatedThemeCss }) | null
+  >(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -91,7 +101,15 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
     });
   const refresh = () =>
     run(async () => {
-      setReview(await mcpReadProposal());
+      const next = await mcpReadProposal();
+      setReview(next);
+      setThemeReview(null);
+      if (next?.proposal.action.kind === "theme") {
+        const css = next.proposal.action.css;
+        const before = settingsState.appearance.customThemeCss ?? "";
+        const tokens = await validateThemeCss(css);
+        setThemeReview({ before, css, tokens });
+      }
       setPreview(undefined);
       setStatus(msg("review"));
     });
@@ -103,6 +121,7 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
       : undefined;
   const canApply =
     action?.kind === "createGroup" ||
+    (action?.kind === "theme" && themeReview?.css === action.css) ||
     ((action?.kind === "renameGroup" ||
       action?.kind === "categoryRule" ||
       action?.kind === "moveItems") &&
@@ -143,7 +162,13 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
                   `${groups.find((g) => g.id === item.groupId)?.name ?? item.groupId} → ${target?.name ?? action.groupId}\n${item.text}`,
               )
               .join("\n---\n")
-          : JSON.stringify(action, null, 2);
+          : action.kind === "theme" && themeReview
+            ? JSON.stringify(
+                { after: action.css, before: themeReview.before },
+                null,
+                2,
+              )
+            : JSON.stringify(action, null, 2);
       // Native dialog is deliberately separate from any custom CSS preview.
       if (
         !(await confirm(
@@ -178,6 +203,21 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
         setReview(null);
         setStatus(msg("applied"));
         onChanged();
+        return;
+      }
+      if (action.kind === "theme" && themeReview) {
+        const applied = await commitReviewedTheme(
+          themeReview,
+          action.css,
+          () => settingsState.appearance.customThemeCss ?? "",
+          validateThemeCss,
+          () => mcpFinishProposal(proposal),
+          (css) => updateSettings({ appearance: { customThemeCss: css } }),
+        );
+        setThemeReview(null);
+        setReview(null);
+        setStatus(msg(applied ? "applied" : "changed"));
+        if (applied) onChanged();
         return;
       }
       // Consumption compares the exact approved proposal, rechecks consent and removes it.
@@ -354,6 +394,12 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
               readOnly
               value={JSON.stringify(action, null, 2)}
             />
+            {action?.kind === "theme" && themeReview?.css === action.css && (
+              <div className="grid grid-cols-2 gap-2">
+                <ThemeSample mode="light" tokens={themeReview.tokens} />
+                <ThemeSample mode="dark" tokens={themeReview.tokens} />
+              </div>
+            )}
             {rule && (
               <>
                 <Input
