@@ -453,6 +453,28 @@ mod tests {
     use crate::db::test_support::memory_pool;
     use chrono::DateTime;
 
+    mod native_fixture {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/paste-core/tests/support/native_fixture.rs"));
+    }
+
+    #[tokio::test]
+    async fn native_readonly_fixture_matches_existing_host_query() {
+        for count in native_fixture::COUNTS {
+            let pool = memory_pool().await;
+            native_fixture::seed(&pool, count).await.unwrap();
+            for query in native_fixture::cases() {
+                let (actual, total) = query_items_page(&pool, &query).await.unwrap();
+                let (expected, expected_total) = native_fixture::expected(count, &query);
+                assert_eq!(ids(&actual), expected.iter().map(String::as_str).collect::<Vec<_>>());
+                assert_eq!(total, expected_total);
+            }
+            let groups = crate::db::groups::list_groups(&pool).await.unwrap();
+            assert_eq!(groups.iter().map(|g| (g.id.as_str(), g.is_hidden)).collect::<Vec<_>>(),
+                [("visible", false), ("hidden", true)]);
+            pool.close().await;
+        }
+    }
+
     fn sample_item(id: &str) -> ClipboardItem {
         let ts = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
         let content = format!("content-{id}");
