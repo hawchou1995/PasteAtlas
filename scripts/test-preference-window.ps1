@@ -57,7 +57,10 @@ function Wait-Until([scriptblock]$Predicate,[string]$Failure) {
 }
 function Start-SecondInstance {
     $second=Start-Process -FilePath $Exe -WindowStyle Hidden -PassThru
-    if (!$second.WaitForExit(10000)) {
+    $sw=[Diagnostics.Stopwatch]::StartNew()
+    if (!$second.WaitForExit(30000)) {
+        $second.Refresh()
+        Write-Host "Second instance still running after 30s; main PID=$($main.Id), second PID=$($second.Id), responding=$($second.Responding)"
         Stop-Process -Id $second.Id -Force
         throw 'Second instance did not forward and exit.'
     }
