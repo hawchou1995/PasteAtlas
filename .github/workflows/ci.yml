@@ -47,3 +47,18 @@ jobs:
             integrations/mcp/PACKS.md
             integrations/mcp/README.md
           if-no-files-found: error
+  installer-smoke:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          path: installer
+      - shell: pwsh
+        run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer
