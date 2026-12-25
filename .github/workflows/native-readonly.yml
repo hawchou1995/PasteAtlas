@@ -12,11 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.96.0 --profile minimal
-      - name: Resolve initial native crate lock
+      - name: Require checked-in native crate lock
         shell: pwsh
         run: |
           if (!(Test-Path experiments/native-slint-readonly/Cargo.lock)) {
-            cargo +1.96.0 generate-lockfile --manifest-path experiments/native-slint-readonly/Cargo.toml
+            throw 'Native readonly Cargo.lock missing'
           }
       - uses: actions/upload-artifact@v4
         with:
