@@ -521,6 +521,30 @@ export const updateSettings = (patch: SettingsPatch) => {
   );
 };
 
+export interface ValidatedThemeCss {
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}
+
+/** Invalid partial drafts are normal while typing; report them in the editor. */
+export const validateThemeCss = (css: string) => {
+  return invoke<ValidatedThemeCss>(TAURI_COMMAND.VALIDATE_THEME_CSS, { css });
+};
+
+/** Opens a native file picker; no caller-supplied path. */
+export const importThemeCss = () => {
+  return invoke<string | null>(TAURI_COMMAND.IMPORT_THEME_CSS);
+};
+
+/** Opens a native save dialog for an explicitly requested validated draft. */
+export const exportThemeCss = (css: string) => {
+  return call<boolean>(
+    TAURI_COMMAND.EXPORT_THEME_CSS,
+    "commands:labels.exportThemeCss",
+    { css },
+  );
+};
+
 /** Preview draft category rules locally against an explicitly entered synthetic sample. */
 export const previewCategoryRules = (rules: CategoryRule[], sample: string) => {
   return call<number | null>(

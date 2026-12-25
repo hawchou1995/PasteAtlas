@@ -33,7 +33,11 @@ struct SettingsSnapshot {
 }
 
 impl SettingsSnapshot {
-    fn loaded(settings: Settings) -> Self {
+    fn loaded(mut settings: Settings) -> Self {
+        if super::validate_theme_css(&settings.appearance.custom_theme_css).is_err() {
+            settings.appearance.custom_theme_css.clear();
+            log::warn!("invalid theme CSS in settings; theme disabled");
+        }
         let rules = CompiledRules::compile(&settings.clipboard.category_rules).unwrap_or_else(|_| {
             // Keep unrelated preferences if a manually edited file contains invalid rules.
             log::warn!("invalid category rules in settings; automatic categorization disabled");
@@ -227,6 +231,7 @@ fn write_atomic(path: &Path, settings: &Settings) -> Result<()> {
 
 /// 校验设置之间的跨字段约束，避免非法配置写入磁盘。
 fn validate_settings(settings: &Settings) -> Result<()> {
+    super::validate_theme_css(&settings.appearance.custom_theme_css)?;
     validate_window_open_group(&settings.clipboard.window.select_group_on_open)?;
 
     let open_clipboard = normalize_shortcut_value(&settings.shortcuts.open_clipboard);
@@ -419,6 +424,19 @@ mod tests {
             parsed.clipboard.window.select_group_on_open,
             crate::settings::WINDOW_OPEN_SELECTION_PRESERVE
         );
+    }
+
+    #[test]
+    fn custom_theme_defaults_and_invalid_css_cannot_enter_settings() {
+        let parsed: Settings = serde_json::from_str(r#"{"appearance":{"theme":"dark"}}"#).unwrap();
+        assert!(parsed.appearance.custom_theme_css.is_empty());
+        let mut next = parsed;
+        next.appearance.custom_theme_css =
+            ":root { --atlas-base: url(https://example.test/) }".to_owned();
+        assert!(validate_settings(&next).is_err());
+        let loaded = SettingsSnapshot::loaded(next);
+        assert!(loaded.settings.appearance.custom_theme_css.is_empty());
+        assert_eq!(loaded.settings.appearance.theme, super::super::Theme::Dark);
     }
 
     #[test]

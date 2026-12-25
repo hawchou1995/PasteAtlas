@@ -28,6 +28,7 @@
     "drag": "Drag",
     "exportBackup": "Export backup",
     "exportMcpHandoff": "Export MCP handoff",
+    "exportThemeCss": "Export theme CSS",
     "finishOnboarding": "Finish onboarding",
     "importBackup": "Import backup",
     "importClipboardGroupSvg": "Import SVG icon",

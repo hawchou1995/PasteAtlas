@@ -193,6 +193,29 @@
         }
       },
       "appearance": {
+        "customThemeCss": {
+          "apply": "应用主题",
+          "dark": "深色",
+          "description": "使用安全的本地 CSS 变量自定义剪贴板外观。",
+          "edit": "编辑主题",
+          "example": "示例",
+          "export": "导出 CSS",
+          "help": "支持 :root、.light、.dark 规则块与已公开的 --atlas-* 主题变量。颜色使用十六进制，尺寸限制在安全范围内。主题不影响弹窗和设置页面。预览仅使用示例内容。",
+          "import": "导入 CSS",
+          "importError": "请选择不超过 16 KiB 的 .css 文件。",
+          "invalid": "CSS 变量、值或语法不受支持，请参照示例。",
+          "light": "浅色",
+          "preview": "效果预览",
+          "reset": "重置草稿",
+          "sample": "示例剪贴板文本",
+          "sampleHeading": "剪贴板主题",
+          "sampleSelected": "选中的示例",
+          "sampleStatus": "示例状态",
+          "title": "自定义主题（CSS）",
+          "tooLarge": "主题内容不能超过 16 KiB。",
+          "valid": "主题有效。点击应用保存。",
+          "validating": "正在本地校验…"
+        },
         "fileMaxCount": {
           "description": "限制文件记录在列表卡片中最多显示的文件数量。",
           "title": "文件最多显示数量"

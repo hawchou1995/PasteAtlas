@@ -74,6 +74,7 @@ pub enum OnboardingLegacyImportType {
 #[serde(default, rename_all = "camelCase")]
 pub struct Appearance {
     pub theme: Theme,
+    pub custom_theme_css: String,
     pub language: Language,
 }
 
@@ -81,6 +82,7 @@ impl Default for Appearance {
     fn default() -> Self {
         Self {
             theme: Theme::Auto,
+            custom_theme_css: String::new(),
             language: Language::ZhCN,
         }
     }

@@ -5,6 +5,8 @@
 mod category_rules;
 mod model;
 mod store;
+mod theme_css;
+pub use theme_css::{validate_theme_css, ValidatedThemeCss, MAX_THEME_CSS_BYTES};
 
 pub use category_rules::CompiledRules;
 pub use model::*;

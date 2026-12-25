@@ -20,6 +20,7 @@ export const TAURI_COMMAND = {
   DOWNLOAD_UPDATE: "download_update",
   EXPORT_HISTORY_BACKUP: "export_history_backup",
   EXPORT_MCP_HANDOFF: "export_mcp_handoff",
+  EXPORT_THEME_CSS: "export_theme_css",
   FINISH_ONBOARDING: "finish_onboarding",
   GET_AUTOSTART: "get_autostart",
   GET_CLIPBOARD_IMAGE_PATH: "get_clipboard_image_path",
@@ -40,6 +41,7 @@ export const TAURI_COMMAND = {
   IMPORT_CLIPBOARD_GROUP_SVG: "import_clipboard_group_svg",
   IMPORT_HISTORY_BACKUP: "import_history_backup",
   IMPORT_LEGACY_DATA: "import_legacy_data",
+  IMPORT_THEME_CSS: "import_theme_css",
   INSPECT_HISTORY_BACKUP: "inspect_history_backup",
   INSTALL_UPDATE: "install_update",
   IS_LAUNCHED_VIA_AUTOSTART: "is_launched_via_autostart",
@@ -91,6 +93,7 @@ export const TAURI_COMMAND = {
   UPDATE_CLIPBOARD_ITEM_GROUP: "update_clipboard_item_group",
   UPDATE_CLIPBOARD_ITEM_NOTE: "update_clipboard_item_note",
   UPDATE_SETTINGS: "update_settings",
+  VALIDATE_THEME_CSS: "validate_theme_css",
   WRITE_TO_CLIPBOARD: "write_to_clipboard",
 } as const;
 

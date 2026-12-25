@@ -544,6 +544,11 @@ export const preferenceTabs: PreferenceTab[] = [
             },
           },
           {
+            control: { type: "action" },
+            id: "appearance.customThemeCss",
+            keywords: ["theme", "css", "custom", "skin"],
+          },
+          {
             control: {
               options: LANGUAGE_OPTIONS,
               type: "segmented",

@@ -193,6 +193,29 @@
         }
       },
       "appearance": {
+        "customThemeCss": {
+          "apply": "Apply theme",
+          "dark": "Dark",
+          "description": "Customize the clipboard appearance using safe local CSS tokens.",
+          "edit": "Edit theme",
+          "example": "Example",
+          "export": "Export CSS",
+          "help": "Use :root, .light and .dark blocks with supported --atlas-* tokens. Colors must be hex; sizes are bounded in px. The theme cannot affect dialogs or settings. Preview uses synthetic content, not your clipboard.",
+          "import": "Import CSS",
+          "importError": "Choose a .css file up to 16 KiB.",
+          "invalid": "Invalid or unsupported token/value. Use the example as a guide.",
+          "light": "Light",
+          "preview": "Preview",
+          "reset": "Reset draft",
+          "sample": "Sample clipboard text",
+          "sampleHeading": "Clipboard theme",
+          "sampleSelected": "Selected sample",
+          "sampleStatus": "Example status",
+          "title": "Custom Theme (CSS)",
+          "tooLarge": "Theme must be no larger than 16 KiB.",
+          "valid": "Valid local theme. Apply to save.",
+          "validating": "Validating locally…"
+        },
         "fileMaxCount": {
           "description": "Limit how many files are shown in each file record card.",
           "title": "Maximum Files Shown"

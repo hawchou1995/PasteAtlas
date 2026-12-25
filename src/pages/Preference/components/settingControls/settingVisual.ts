@@ -15,6 +15,7 @@ const SETTING_ICON_MAP: Record<string, string> = {
   "actions.deletePinnedConfirm": "i-lucide:shield-alert",
   "actions.deletePinnedItems": "i-ph:push-pin-slash-bold",
   "actions.visible": "i-lucide:square-mouse-pointer",
+  "appearance.customThemeCss": "i-lucide:palette",
   "appearance.fileMaxCount": "i-lucide:files",
   "appearance.imageMaxHeight": "i-lucide:image",
   "appearance.language": "i-lucide:languages",

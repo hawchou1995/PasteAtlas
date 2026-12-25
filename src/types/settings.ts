@@ -78,6 +78,7 @@ export interface General {
 
 export interface Appearance {
   theme: Theme;
+  customThemeCss: string;
   language: Language;
 }
 
