@@ -12,7 +12,7 @@ slint::slint! {
     export component Panel inherits Window {
         title: "Paste3000 Native Read-only Lab";
         width: 430px;
-        height: 470px;
+        height: 480px;
         background: #172024;
         in property <[RowView]> rows;
         in property <[GroupView]> groups;
@@ -28,8 +28,8 @@ slint::slint! {
         callback change-page(int);
         callback choose(string);
         VerticalBox {
-            padding: 12px;
-            spacing: 6px;
+            padding: 10px;
+            spacing: 4px;
             Text { text: "PASTE3000 / NATIVE LAB"; color: #e8c24b; font-size: 19px; }
             Text { text: "Synthetic database | Read only | No clipboard"; color: #b6c7ce; font-size: 11px; }
             LineEdit {
@@ -38,6 +38,7 @@ slint::slint! {
                 edited(value) => { root.search(value); }
             }
             HorizontalBox {
+                padding: 0px;
                 spacing: 3px;
                 Button { text: "All"; clicked => { root.category("all"); } }
                 Button { text: "Text"; clicked => { root.category("text"); } }
@@ -47,6 +48,7 @@ slint::slint! {
                 Button { text: "Pin"; clicked => { root.category("pin"); } }
             }
             HorizontalBox {
+                padding: 0px;
                 spacing: 4px;
                 Button { text: "All groups"; clicked => { root.group-filter(""); } }
                 for group in root.groups : Button {
@@ -55,6 +57,7 @@ slint::slint! {
                 }
             }
             HorizontalBox {
+                padding: 0px;
                 spacing: 4px;
                 Button { text: "Updated"; clicked => { root.sort-filter("updated"); } }
                 Button { text: "Created"; clicked => { root.sort-filter("created"); } }
@@ -64,22 +67,24 @@ slint::slint! {
             ListView {
                 vertical-stretch: 1;
                 for row in root.rows : Rectangle {
-                    height: 60px;
+                    height: 46px;
                     background: #222e34;
                     border-color: #495b64;
                     border-width: 1px;
                     Text { x: 6px; y: 5px; width: parent.width - 12px; text: row.summary; color: #e3e8e9; overflow: elide; font-size: 14px; }
-                    Text { x: 6px; y: 28px; width: parent.width - 12px; text: row.detail; color: #9caeb7; overflow: elide; font-size: 11px; }
+                    Text { x: 6px; y: 23px; width: parent.width - 12px; text: row.detail; color: #9caeb7; overflow: elide; font-size: 11px; }
                     TouchArea { clicked => { root.choose(row.key); } }
                 }
             }
             HorizontalBox {
+                padding: 0px;
+                spacing: 4px;
                 Button { text: "Previous page"; enabled: root.has-prev; clicked => { root.change-page(-1); } }
                 Button { text: "Next page"; enabled: root.has-next; clicked => { root.change-page(1); } }
             }
             Text { text: "Selection / list summary (plain text only)"; font-size: 12px; color: #e8c24b; }
             Rectangle {
-                height: 54px; border-color: #495b64; border-width: 1px; background: #222e34;
+                height: 42px; border-color: #495b64; border-width: 1px; background: #222e34;
                 Text { x: 6px; y: 6px; width: parent.width - 12px; text: root.selection; color: #e3e8e9; overflow: elide; wrap: word-wrap; }
             }
             Text { text: "Prototype only | Made with Slint"; color: #9caeb7; font-size: 11px; }
@@ -129,9 +134,9 @@ fn guest_ui()->Result<(),Box<dyn Error>>{
 
     macro_rules! callback {
         ($method:ident,$arg:ident,$changes:expr) => {{
-            let weak=panel.as_weak(); let r=reader.clone(); let rt=rt.clone(); let state=q.clone();
+            let weak=panel.as_weak(); let r=Rc::downgrade(&reader); let rt=rt.clone(); let state=q.clone();
             panel.$method(move |$arg| {
-                if let Some(p)=weak.upgrade() {
+                if let (Some(p),Some(r))=(weak.upgrade(),r.upgrade()) {
                     let mut q=state.borrow_mut();
                     ($changes)(&mut *q,$arg);
                     render(&p,&rt,&r,&q);
@@ -161,9 +166,9 @@ fn guest_ui()->Result<(),Box<dyn Error>>{
         q.offset=(q.offset+q.limit*(delta.clamp(-1,1) as i64)).clamp(0,20_000);
     });
     {
-        let weak=panel.as_weak();let r=reader.clone();let rt=rt.clone();
+        let weak=panel.as_weak();let r=Rc::downgrade(&reader);let rt=rt.clone();
         panel.on_choose(move |id|{
-            if let Some(p)=weak.upgrade(){
+            if let (Some(p),Some(r))=(weak.upgrade(),r.upgrade()){
                 // Restrict selection to the displayed page, never arbitrary ID input.
                 let rows=p.get_rows();
                 let known=(0..rows.row_count()).any(|i|rows.row_data(i).is_some_and(|v|v.key==id));
@@ -206,7 +211,8 @@ fn guest_ui()->Result<(),Box<dyn Error>>{
     Timer::single_shot(Duration::from_secs(12),||slint::quit_event_loop().expect("quit"));
     slint::run_event_loop_until_quit()?;
     drop(panel);
-    // Callbacks are destroyed with the panel before the exclusive fixture is closed.
+    // Slint may keep callback closures alive beyond the panel handle. They hold
+    // only Weak<Reader>, so the session has exclusive ownership after UI exit.
     let owned=Rc::try_unwrap(reader).map_err(|_|"reader still held by UI")?;
     rt.block_on(owned.finish())?;
     println!("PASS UI readonly fixture bytes unchanged");
