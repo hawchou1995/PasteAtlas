@@ -121,7 +121,7 @@ fn positioned_html(document: &Recognition) -> Result<String> {
     if html.len() > MAX_HTML { return Err(AppError::Clipboard("OCR layout is too large".into())); }
     Ok(html)
 }
-fn layout(words: &[Word]) -> String {
+fn ordered_rows(words: &[Word]) -> Vec<Vec<&Word>> {
     let mut words: Vec<&Word> = words.iter().filter(|w| valid_word(w)).collect();
     words.sort_by(|a, b| (a.y + a.height / 2.0).total_cmp(&(b.y + b.height / 2.0)));
     let mut rows: Vec<Vec<&Word>> = Vec::new();
@@ -135,8 +135,12 @@ fn layout(words: &[Word]) -> String {
         }
         rows.push(vec![w]);
     }
-    rows.into_iter().map(|mut row| {
-        row.sort_by(|a, b| a.x.total_cmp(&b.x));
+    for row in &mut rows { row.sort_by(|a, b| a.x.total_cmp(&b.x)); }
+    rows
+}
+
+fn layout(words: &[Word]) -> String {
+    ordered_rows(words).into_iter().map(|row| {
         let mut text = String::new();
         for (i, w) in row.iter().enumerate() {
             if i > 0 {
@@ -229,6 +233,69 @@ pub(crate) async fn recognize_layout(app: AppHandle, id: String, requested: Opti
     }
     let (document, content_hash) = run(app, id, reservation, true, true, false, requested).await?;
     Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: None, cloud_provider: None })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageSelectionSpan {
+    text: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    separator: &'static str,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageSelectionPayload {
+    id: String,
+    content_hash: String,
+    width: u32,
+    height: u32,
+    precision: &'static str,
+    spans: Vec<ImageSelectionSpan>,
+}
+
+fn image_selection_spans(document: &Recognition) -> Result<Vec<ImageSelectionSpan>> {
+    use paste3000_core::image_text::PixelRect;
+    let (width, height) = (document.width, document.height);
+    let invalid = || AppError::Clipboard("Invalid OCR image geometry".into());
+    if width == 0 || height == 0 || width > 4096 || height > 4096
+        || u64::from(width) * u64::from(height) > MAX_PIXELS || document.words.len() > MAX_WORDS
+        || !safe_text(&document.text) { return Err(invalid()); }
+    let mut spans = Vec::new();
+    let mut joined = String::new();
+    for row in ordered_rows(&document.words) {
+        for (i, word) in row.iter().enumerate() {
+            let separator = if spans.is_empty() { "" } else if i == 0 { "\n" }
+                else if word.x - row[i-1].x - row[i-1].width > 1.2 * word.height.max(row[i-1].height) { "\t" } else { " " };
+            let rect = PixelRect::new(word.x.into(), word.y.into(), word.width.into(), word.height.into(), width.into(), height.into()).ok_or_else(invalid)?;
+            let text = word.text.replace(['\t', '\r', '\n'], " ");
+            if joined.len().saturating_add(text.len()).saturating_add(separator.len()) > MAX_TEXT { return Err(invalid()); }
+            joined.push_str(separator);
+            joined.push_str(&text);
+            spans.push(ImageSelectionSpan { text, x: rect.x(), y: rect.y(), width: rect.width(), height: rect.height(), separator });
+        }
+    }
+    if !safe_text(&joined) { return Err(invalid()); }
+    Ok(spans)
+}
+
+/// Explicit, source-bound geometry. This IPC permits only verified in-process /
+/// installed local engines; even configured loopback OCR is excluded here.
+pub(crate) async fn recognize_image_selection(app: AppHandle, id: String, content_hash: String, provider: OcrProvider) -> Result<ImageSelectionPayload> {
+    if !matches!(provider, OcrProvider::Native | OcrProvider::PaddleV6) {
+        return Err(AppError::Clipboard("Image selection requires an installed local OCR engine".into()));
+    }
+    validate_layout_source(&app, &id, &content_hash).await?;
+    let reservation = Reservation::new()?;
+    let (document, actual_hash) = run(app.clone(), id.clone(), reservation, true, true, false, Some(provider)).await?;
+    if actual_hash != content_hash { return Err(AppError::Clipboard("OCR image changed".into())); }
+    validate_layout_source(&app, &id, &content_hash).await?;
+    let spans = image_selection_spans(&document)?;
+    let precision = if provider == OcrProvider::PaddleV6 { "line" } else { "word" };
+    Ok(ImageSelectionPayload { id, content_hash, width: document.width, height: document.height, precision, spans })
 }
 
 /// Re-check the exact selected source after the native save dialog.
@@ -460,6 +527,25 @@ fn engine_format(bytes: &[u8], format: image::ImageFormat) -> Result<Recognition
 mod tests {
     use super::*;
     fn word(text: &str, x: f32, y: f32) -> Word { Word {text:text.into(),x,y,width:20.0,height:12.0} }
+    #[test]
+    fn image_selection_preserves_reading_order_and_separators() {
+        let document = Recognition { text: "Name Qty Box 2".into(), width: 200, height: 100,
+            words: vec![word("Qty", 80.0, 0.0), word("2", 80.0, 22.0), word("Name", 0.0, 0.0), word("Box", 0.0, 22.0)] };
+        let spans = image_selection_spans(&document).unwrap();
+        assert_eq!(spans.iter().map(|s| format!("{}{}", s.separator, s.text)).collect::<String>(), "Name\tQty\nBox\t2");
+        assert_eq!((spans[1].x, spans[1].width), (80.0, 20.0));
+    }
+
+    #[test]
+    fn image_selection_rejects_invalid_or_sensitive_geometry() {
+        let mut document = Recognition { text: "Sample".into(), width: 100, height: 100, words: vec![word("Sample", 90.0, 0.0)] };
+        assert!(image_selection_spans(&document).is_err());
+        document.words = vec![word("password", 0.0, 0.0)];
+        assert!(image_selection_spans(&document).is_err());
+        document.words = vec![];
+        assert!(image_selection_spans(&document).is_err());
+    }
+
     #[test]
     fn optional_provider_never_routes_background_ocr() {
         for provider in [OcrProvider::Native, OcrProvider::PaddleX, OcrProvider::UmiOcr, OcrProvider::PaddleV6] {

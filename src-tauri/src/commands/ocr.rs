@@ -20,6 +20,15 @@ pub async fn recognize_clipboard_image(app: AppHandle, window: WebviewWindow, id
     crate::ocr::recognize(app, id, regenerate.unwrap_or(false), provider).await
 }
 
+#[tauri::command]
+pub async fn recognize_image_selection(app: AppHandle, window: WebviewWindow, id: String, content_hash: String, provider: crate::settings::OcrProvider) -> Result<crate::ocr::ImageSelectionPayload> {
+    if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
+        return Err(AppError::Clipboard("Clipboard window required".into()));
+    }
+    let _manual = begin_manual_ocr()?;
+    crate::ocr::recognize_image_selection(app, id, content_hash, provider).await
+}
+
 /// Save the selected image's local OCR text geometry to a self-contained HTML file.
 /// The destination must be chosen through the native dialog; never accept a caller path.
 #[tauri::command]

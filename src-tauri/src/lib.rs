@@ -100,6 +100,7 @@ pub fn run() {
             commands::preview_ai_input,
             commands::save_ocr_layout,
             commands::recognize_clipboard_image,
+            commands::recognize_image_selection,
             commands::recognize_cloud_ocr,
             commands::get_paddle_ocr_status,
             commands::install_paddle_ocr_pack,

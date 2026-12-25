@@ -110,3 +110,66 @@ impl TextSpan {
 pub enum AnnotationStyle { Highlight, StraightUnderline, WavyUnderline }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Annotation { pub rect: PixelRect, pub style: AnnotationStyle }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpanSeparator { None, Space, Tab, Newline }
+impl SpanSeparator {
+    fn as_str(self) -> &'static str {
+        match self { Self::None => "", Self::Space => " ", Self::Tab => "\t", Self::Newline => "\n" }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TextAnchor { pub span: usize, pub boundary: usize }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextSelection { pub text: String, pub rects: Vec<PixelRect> }
+
+/// The OCR adapter supplies spans in reading order and explicit separators.
+/// This model intentionally never guesses reading order across columns.
+#[derive(Debug, Clone)]
+pub struct ImageTextDocument { spans: Vec<(SpanSeparator, TextSpan)> }
+impl ImageTextDocument {
+    pub fn new(spans: Vec<(SpanSeparator, TextSpan)>) -> Option<Self> {
+        if spans.is_empty() || spans.len() > 2_000 { return None; }
+        let bytes = spans.iter().map(|(separator, span)| separator.as_str().len() + span.text.len()).sum::<usize>();
+        if bytes > 16 * 1024 { return None; }
+        Some(Self { spans })
+    }
+    pub fn select(&self, a: TextAnchor, b: TextAnchor) -> Option<TextSelection> {
+        let (start, end) = if a <= b { (a, b) } else { (b, a) };
+        if start.boundary > self.spans.get(start.span)?.1.grapheme_count()
+            || end.boundary > self.spans.get(end.span)?.1.grapheme_count() { return None; }
+        let mut text = String::new();
+        let mut rects = Vec::new();
+        for i in start.span..=end.span {
+            let (separator, span) = &self.spans[i];
+            let left = if i == start.span { start.boundary } else { 0 };
+            let right = if i == end.span { end.boundary } else { span.grapheme_count() };
+            if i != start.span { text.push_str(separator.as_str()); }
+            text.push_str(span.selected_text(left..right)?);
+            if let Some(rect) = span.selection_rect(left..right) { rects.push(rect); }
+        }
+        Some(TextSelection { text, rects })
+    }
+}
+
+/// In-memory annotations are separate from the source image. Each action adds
+/// a single undo group (even when selection spans several OCR boxes).
+#[derive(Debug, Default)]
+pub struct AnnotationLayer { actions: Vec<Vec<Annotation>>, rect_count: usize }
+impl AnnotationLayer {
+    pub fn add(&mut self, selection: &TextSelection, style: AnnotationStyle) -> bool {
+        if selection.rects.is_empty() || selection.rects.len() > 4_000_usize.saturating_sub(self.rect_count) { return false; }
+        self.actions.push(selection.rects.iter().map(|rect| Annotation { rect: *rect, style }).collect());
+        self.rect_count += selection.rects.len();
+        true
+    }
+    pub fn undo(&mut self) -> bool {
+        let Some(action) = self.actions.pop() else { return false; };
+        self.rect_count -= action.len();
+        true
+    }
+    pub fn clear(&mut self) { self.actions.clear(); self.rect_count = 0; }
+    pub fn annotations(&self) -> impl Iterator<Item = &Annotation> { self.actions.iter().flatten() }
+}
