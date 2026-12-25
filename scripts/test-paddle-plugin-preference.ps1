@@ -36,8 +36,18 @@ function Find-FileDialog {
     if($matches.Count -gt 1){throw 'Unexpected multiple native dialogs'}
     if($matches.Count -eq 1){return $matches[0]}
 }
-Invoke-Button $root 'Plugins'
-[void](Wait-For {Find-Named $root 'PP-OCRv6 · Official local model'} 'PP-OCRv6 plugin heading')
+# Prefer the actual accessible install action; static heading exposure can vary.
+$nav=[Diagnostics.Stopwatch]::StartNew()
+do{
+    $install=Find-Named $root 'Install ZIP pack' $true
+    if($install -and $install.Current.IsEnabled){break}
+    if(!$install){Invoke-Button $root 'Plugins'}
+    Start-Sleep -Milliseconds 1000
+}while($nav.Elapsed.TotalSeconds -lt 45)
+if(!$install -or !$install.Current.IsEnabled){
+    $root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)|Where-Object {$_.Current.Name -match 'OCR|Plugins|Install|Not installed'}|ForEach-Object{Write-Host ('Preference UIA '+$_.Current.ControlType.ProgrammaticName+' '+$_.Current.Name+' enabled='+$_.Current.IsEnabled)}
+    throw 'Install ZIP pack action unavailable after tab navigation'
+}
 [void](Wait-For {Find-Named $root 'Not installed'} 'Not installed status')
 Invoke-Button $root 'Install ZIP pack'
 $dialog=Wait-For {Find-FileDialog} 'native Open file picker'
