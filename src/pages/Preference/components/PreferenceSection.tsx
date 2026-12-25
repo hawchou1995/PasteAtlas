@@ -136,6 +136,10 @@ export default PreferenceSection;
 function resolveSectionVisual(id: string): SectionVisual {
   const normalizedId = id.toLowerCase();
 
+  if (normalizedId === "sync") {
+    return { icon: "i-lucide:cloud-sync" };
+  }
+
   if (normalizedId === "mcp") {
     return { icon: "i-lucide:plug" };
   }

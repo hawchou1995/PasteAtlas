@@ -827,6 +827,29 @@ export const preferenceTabs: PreferenceTab[] = [
     ],
   },
   {
+    icon: "i-lucide:cloud-sync",
+    id: "sync",
+    sections: [
+      {
+        id: "sync",
+        settings: [
+          {
+            control: { type: "action" },
+            id: "sync.configure",
+            keywords: [
+              "sync",
+              "cloud",
+              "WebDAV",
+              "S3",
+              "Google Drive",
+              "Baidu",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     icon: "i-lucide:database",
     id: "data",
     sections: [

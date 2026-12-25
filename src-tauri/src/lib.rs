@@ -17,6 +17,10 @@ mod menu;
 mod mouse;
 mod ocr;
 mod settings;
+mod sync_s3;
+mod sync_drive;
+#[cfg(test)]
+mod sync_baidu;
 mod shortcut;
 mod tray;
 mod update;

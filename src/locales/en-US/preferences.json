@@ -141,6 +141,9 @@
       "source": {
         "title": "App Filters"
       },
+      "sync": {
+        "title": "Encrypted sync"
+      },
       "updates": {
         "title": "Updates"
       },
@@ -614,6 +617,13 @@
           "title": "Ignored Apps"
         }
       },
+      "sync": {
+        "configure": {
+          "controlLabel": "Open sync",
+          "description": "Manually select text and encrypt locally before transfer. Imports require confirmation, skip duplicates, and never auto-upload history.",
+          "title": "Encrypted snapshots and append-only sync"
+        }
+      },
       "updates": {
         "autoCheck": {
           "description": "Off by default. Checks signed stable releases periodically; downloading and installing require confirmation. Builds without a signing channel never check online.",
@@ -711,6 +721,9 @@
       },
       "shortcuts": {
         "title": "Shortcuts"
+      },
+      "sync": {
+        "title": "Sync"
       },
       "workflow": {
         "title": "Interface"

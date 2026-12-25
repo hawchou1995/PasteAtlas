@@ -10,6 +10,8 @@ use crate::{
     core::{AppError, Result},
     db::DatabaseState,
     settings::SettingsStore,
+    sync_s3::{self, S3Request},
+    sync_drive::{self, DriveRequest},
 };
 
 static SYNC_WORKER: Semaphore = Semaphore::const_new(1);
@@ -22,13 +24,18 @@ fn permit() -> Result<tokio::sync::SemaphorePermit<'static>> {
 pub enum SyncLocation {
     Local,
     WebDav { request: WebDavRequest },
+    #[serde(rename = "s3")]
+    S3 { request: S3Request },
+    Drive { request: DriveRequest },
 }
 
 impl SyncLocation {
-    fn reviewed_target(&self) -> Result<String> {
+    fn reviewed_target(&self, upload: bool) -> Result<String> {
         match self {
             Self::Local => Ok("Local file selected in a system dialog".to_owned()),
             Self::WebDav { request } => request.reviewed_target(),
+            Self::S3 { request } => request.reviewed_target(upload),
+            Self::Drive { request } => request.reviewed_target(upload),
         }
     }
 }
@@ -59,7 +66,7 @@ pub async fn cloud_sync_export(
     let pool = db.pool().await;
     let selected = reviewed_sync_items(&app, &pool, &items).await?;
     cloud_sync::validate_items(&selected)?;
-    let target = location.reviewed_target()?;
+    let target = location.reviewed_target(true)?;
     let text = selected.join("\n---\n");
     let message = format!("Only these selected text items will be encrypted before transfer. Do not include confidential or credential material.\n仅对以下选中的文本加密后传输，请勿包含机密内容或凭据。\n\nDestination / 目标: {target}\n\n{text}");
     if !confirm(&app, message) { return Ok(false); }
@@ -77,9 +84,14 @@ pub async fn cloud_sync_export(
             tauri::async_runtime::spawn_blocking(move || cloud_sync::save_file(&path, &ciphertext))
                 .await.map_err(|_| cloud_sync::invalid())??;
         }
-        SyncLocation::WebDav { request } => {
+        remote => {
             reviewed_sync_items(&app, &pool, &items).await?;
-            cloud_sync::put_webdav(request, &ciphertext).await?;
+            match remote {
+                SyncLocation::WebDav { request } => cloud_sync::put_webdav(request, &ciphertext).await?,
+                SyncLocation::S3 { request } => sync_s3::put_snapshot(request, &ciphertext).await?,
+                SyncLocation::Drive { request } => sync_drive::put_snapshot(request, &ciphertext).await?,
+                SyncLocation::Local => unreachable!(),
+            }
         }
     }
     Ok(true)
@@ -88,7 +100,6 @@ pub async fn cloud_sync_export(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncImportResult {
-    items: Vec<String>,
     approved: bool,
     appended: usize,
     skipped: usize,
@@ -104,7 +115,7 @@ pub async fn cloud_sync_import(
     require_preference(&window)?;
     let _permit = permit()?;
     let passphrase = Zeroizing::new(passphrase);
-    let source = location.reviewed_target()?;
+    let source = location.reviewed_target(false)?;
     let bytes = match location {
         SyncLocation::Local => {
             let Some(file) = app.dialog().file().add_filter("Encrypted Paste3000 snapshot", &["paste3000sync"])
@@ -113,11 +124,16 @@ pub async fn cloud_sync_import(
             tauri::async_runtime::spawn_blocking(move || cloud_sync::load_file(&path))
                 .await.map_err(|_| cloud_sync::invalid())??
         }
-        SyncLocation::WebDav { request } => {
+        remote => {
             if !confirm(&app, format!("Download encrypted snapshot for local preview only?\n下载加密快照，仅在本地预览？\n{source}")) {
                 return Ok(None);
             }
-            cloud_sync::get_webdav(request).await?
+            match remote {
+                SyncLocation::WebDav { request } => cloud_sync::get_webdav(request).await?,
+                SyncLocation::S3 { request } => sync_s3::get_snapshot(request).await?,
+                SyncLocation::Drive { request } => sync_drive::get_snapshot(request).await?,
+                SyncLocation::Local => unreachable!(),
+            }
         }
     };
     let texts = tauri::async_runtime::spawn_blocking(move || cloud_sync::open(&bytes, &passphrase))
@@ -141,5 +157,5 @@ pub async fn cloud_sync_import(
         appended
     } else { 0 };
     let skipped = if approved { texts.len() - appended } else { 0 };
-    Ok(Some(SyncImportResult { items: texts, approved, appended, skipped }))
+    Ok(Some(SyncImportResult { approved, appended, skipped }))
 }

@@ -4,7 +4,7 @@ import type { TableColumnsType, TableProps } from "antd";
 import { Button, Modal, Space, Table, Tooltip } from "antd";
 import type { TFunction } from "i18next";
 import type { FC } from "react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   acquireWindowKeepalive,
@@ -40,6 +40,8 @@ import ClipboardGroupManagerModal from "../ClipboardGroupManagerModal";
 import McpCollaborationModal from "../McpCollaborationModal";
 import ControlFrame from "./ControlFrame";
 
+const CloudSyncModal = lazy(() => import("../CloudSyncModal"));
+const CLOUD_SYNC_SETTING_ID = "sync.configure";
 const BACKUP_EXTENSION = "pasteatlasbak";
 const ABOUT_CHECK_UPDATES_SETTING_ID = "about.checkUpdates";
 const ABOUT_GITHUB_SETTING_ID = "about.github";
@@ -103,6 +105,7 @@ const ActionControl: FC<ActionControlProps> = (props) => {
   const { t } = useTranslation(["preferences", "common"]);
   const { disabled, setting, storageLocation, onActionComplete } = props;
   const [loading, setLoading] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [groupManagerOpen, setGroupManagerOpen] = useState(false);
   const [groupManagerGroups, setGroupManagerGroups] = useState<
@@ -323,6 +326,10 @@ const ActionControl: FC<ActionControlProps> = (props) => {
   };
 
   const handleClick = async () => {
+    if (setting.id === CLOUD_SYNC_SETTING_ID) {
+      setSyncModalOpen(true);
+      return;
+    }
     if (setting.id === ABOUT_CHECK_UPDATES_SETTING_ID) {
       await runWithKeepalive("open-update-window", openUpdateWindow);
       markActionComplete();
@@ -454,6 +461,12 @@ const ActionControl: FC<ActionControlProps> = (props) => {
           {translatePreferenceControlLabel(t, setting)}
         </Button>
       </ControlFrame>
+
+      {setting.id === CLOUD_SYNC_SETTING_ID && syncModalOpen ? (
+        <Suspense fallback={null}>
+          <CloudSyncModal onClose={() => setSyncModalOpen(false)} />
+        </Suspense>
+      ) : null}
 
       {setting.id === EXPORT_BACKUP_SETTING_ID ? (
         <BackupExportModal

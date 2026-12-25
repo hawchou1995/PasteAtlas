@@ -29,23 +29,31 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
   const { i18n } = useTranslation();
   const zh = i18n.language.startsWith("zh");
   const t = (cn: string, en: string) => (zh ? cn : en);
-  const [provider, setProvider] = useState<"local" | "webDav">("local");
+  const [provider, setProvider] = useState<"local" | "webDav" | "s3" | "drive">(
+    "local",
+  );
   const [groups, setGroups] = useState<ClipboardGroupRecord[]>([]);
   const [group, setGroup] = useState<string>();
   const [candidates, setCandidates] = useState<McpReviewedItem[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
   const [passphrase, setPassphrase] = useState("");
+  const [repeatPassphrase, setRepeatPassphrase] = useState("");
   const [url, setUrl] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [preview, setPreview] = useState<string[]>([]);
+  const [presignedUrl, setPresignedUrl] = useState("");
+  const [snapshotId, setSnapshotId] = useState("");
+  const [accessToken, setAccessToken] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const chosen = candidates.filter(({ item }) => checked.includes(item.id));
   const clearSecrets = () => {
     setPassphrase("");
+    setRepeatPassphrase("");
     setPassword("");
     setUsername("");
+    setPresignedUrl("");
+    setAccessToken("");
   };
   const run = async (work: () => Promise<void>) => {
     if (busy) return;
@@ -64,14 +72,26 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
       setBusy(false);
     }
   };
-  const location = (): CloudSyncLocation =>
-    provider === "local"
-      ? { kind: "local" }
-      : { kind: "webDav", request: { password, url, username } };
+  const location = (): CloudSyncLocation => {
+    switch (provider) {
+      case "local":
+        return { kind: "local" };
+      case "webDav":
+        return { kind: "webDav", request: { password, url, username } };
+      case "s3":
+        return { kind: "s3", request: { url: presignedUrl } };
+      case "drive":
+        return { kind: "drive", request: { accessToken, snapshotId } };
+    }
+  };
+  const passphraseBytes = new TextEncoder().encode(passphrase).length;
   const ready =
-    new TextEncoder().encode(passphrase).length >= 12 &&
-    new TextEncoder().encode(passphrase).length <= 128 &&
-    (provider === "local" || Boolean(url && username && password));
+    passphraseBytes >= 12 &&
+    passphraseBytes <= 128 &&
+    (provider === "local" ||
+      (provider === "webDav" && Boolean(url && username && password)) ||
+      (provider === "s3" && Boolean(presignedUrl)) ||
+      (provider === "drive" && Boolean(snapshotId && accessToken)));
 
   const upload = () =>
     run(async () => {
@@ -86,11 +106,9 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
     });
   const restore = () =>
     run(async () => {
-      setPreview([]);
       try {
         const result = await cloudSyncImport(passphrase, location(), group);
         if (result) {
-          setPreview([...new Set(result.items)]);
           setStatus(
             result.approved
               ? t(
@@ -132,9 +150,15 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
         <Select
           disabled={busy}
           onChange={(value) => {
+            if (
+              value !== "local" &&
+              value !== "webDav" &&
+              value !== "s3" &&
+              value !== "drive"
+            )
+              return;
             clearSecrets();
             setProvider(value);
-            setPreview([]);
           }}
           options={[
             {
@@ -145,6 +169,16 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
               value: "local",
             },
             { label: "WebDAV (HTTPS)", value: "webDav" },
+            { label: "AWS S3 (presigned URL)", value: "s3" },
+            { label: "Google Drive (appDataFolder)", value: "drive" },
+            {
+              disabled: true,
+              label: t(
+                "百度网盘（直连授权待实现）",
+                "Baidu Netdisk (direct authorization pending)",
+              ),
+              value: "baidu",
+            },
           ]}
           value={provider}
         />
@@ -220,6 +254,57 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
             />
           </div>
         )}
+        {provider === "s3" && (
+          <div className="flex flex-col gap-2">
+            <Typography.Text type="secondary">
+              {t(
+                "使用本人生成的、15 分钟以内的 AWS S3 单对象预签名 HTTPS URL。上传 URL 必须签署 If-None-Match: *；下载 URL 单独生成。文件名为 paste3000-<UUID>.paste3000sync。",
+                "Use your own AWS S3 object-scoped HTTPS presigned URL (max 15 minutes). Upload must sign If-None-Match: *; use a separate download URL. Name: paste3000-<UUID>.paste3000sync.",
+              )}
+            </Typography.Text>
+            <Input.Password
+              aria-label="S3 presigned URL"
+              autoComplete="new-password"
+              disabled={busy}
+              maxLength={8192}
+              onChange={(event) => setPresignedUrl(event.target.value)}
+              value={presignedUrl}
+            />
+          </div>
+        )}
+        {provider === "drive" && (
+          <div className="flex flex-col gap-2">
+            <Typography.Text type="secondary">
+              {t(
+                "需要本人注册的 Google OAuth 客户端及仅限 drive.appdata 的短期令牌。当前不提供登录/令牌续期；两端使用同一应用及快照 ID。",
+                "Requires your own registered Google OAuth client and a short-lived drive.appdata-only token. Login and token refresh are not implemented; use the same app and snapshot ID on both devices.",
+              )}
+            </Typography.Text>
+            <Input
+              aria-label={t("快照 ID", "Snapshot ID")}
+              autoComplete="off"
+              disabled={busy}
+              maxLength={36}
+              onChange={(event) => setSnapshotId(event.target.value)}
+              placeholder="UUID"
+              value={snapshotId}
+            />
+            <Button
+              disabled={busy}
+              onClick={() => setSnapshotId(crypto.randomUUID())}
+            >
+              {t("生成新快照 ID", "Generate snapshot ID")}
+            </Button>
+            <Input.Password
+              aria-label="Google Drive scoped access token"
+              autoComplete="new-password"
+              disabled={busy}
+              maxLength={2048}
+              onChange={(event) => setAccessToken(event.target.value)}
+              value={accessToken}
+            />
+          </div>
+        )}
         <Input.Password
           aria-label={t("独立加密口令", "Separate encryption passphrase")}
           autoComplete="new-password"
@@ -231,6 +316,18 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
             "Separate passphrase (minimum 12 UTF-8 bytes)",
           )}
           value={passphrase}
+        />
+        <Input.Password
+          aria-label={t("确认保存口令", "Confirm passphrase for upload")}
+          autoComplete="new-password"
+          disabled={busy}
+          maxLength={128}
+          onChange={(event) => setRepeatPassphrase(event.target.value)}
+          placeholder={t(
+            "再次输入加密口令（仅上传时需要）",
+            "Repeat encryption passphrase (upload only)",
+          )}
+          value={repeatPassphrase}
         />
         <div className="flex flex-col gap-2 rounded-2 border border-ant-border p-2">
           <Typography.Text strong>
@@ -300,7 +397,12 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
-            disabled={busy || !ready || chosen.length === 0}
+            disabled={
+              busy ||
+              !ready ||
+              chosen.length === 0 ||
+              passphrase !== repeatPassphrase
+            }
             onClick={upload}
             type="primary"
           >
@@ -311,26 +413,10 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
           </Button>
         </div>
         {status && <Typography.Text role="status">{status}</Typography.Text>}
-        {preview.length > 0 && (
-          <div className="flex max-h-40 flex-col gap-2 overflow-auto rounded-2 border border-ant-border p-2">
-            {preview.map((text) => (
-              <Typography.Paragraph
-                className="whitespace-pre-wrap break-all"
-                key={text}
-                style={{ margin: 0 }}
-              >
-                {text}
-              </Typography.Paragraph>
-            ))}
-            <Button onClick={() => setPreview([])}>
-              {t("关闭预览", "Clear preview")}
-            </Button>
-          </div>
-        )}
         <Typography.Text type="secondary">
           {t(
-            "S3、Google Drive、百度网盘可先通过各自官方客户端手动传输加密文件。直连接入以实际启用的选项为准。",
-            "S3, Google Drive and Baidu Netdisk can transfer encrypted files via their official clients. Direct adapters are available only where explicitly shown.",
+            "百度网盘尚无直连授权，可通过官方客户端传输加密文件。S3/Google Drive 直连需本人提供限定授权。",
+            "Baidu Netdisk direct authorization is not available yet. Transfer encrypted files through your official cloud drive client instead. Direct S3/Drive adapters need user-provided scoped authorization.",
           )}
         </Typography.Text>
       </div>

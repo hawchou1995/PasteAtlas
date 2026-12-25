@@ -141,6 +141,9 @@
       "source": {
         "title": "应用过滤"
       },
+      "sync": {
+        "title": "加密同步"
+      },
       "updates": {
         "title": "更新"
       },
@@ -614,6 +617,13 @@
           "title": "忽略应用"
         }
       },
+      "sync": {
+        "configure": {
+          "controlLabel": "打开同步",
+          "description": "仅手动选择文本，本地加密后传输；导入需确认，去重并追加，不自动上传。",
+          "title": "加密快照与追加同步"
+        }
+      },
       "updates": {
         "autoCheck": {
           "description": "默认关闭。启用后定期检查正式签名版本；下载和安装仍需手动确认。未配置签名通道的构建不会联网。",
@@ -711,6 +721,9 @@
       },
       "shortcuts": {
         "title": "快捷键"
+      },
+      "sync": {
+        "title": "同步"
       },
       "workflow": {
         "title": "界面"

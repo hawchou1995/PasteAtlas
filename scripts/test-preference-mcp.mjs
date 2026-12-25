@@ -24,13 +24,18 @@ test("MCP collaboration is a first-level, searchable preference action", () => {
     assert.ok(locale.settings.mcp.collaboration.title);
     assert.ok(locale.settings.mcp.collaboration.description);
     assert.ok(locale.settings.mcp.collaboration.controlLabel);
+    assert.ok(locale.tabs.sync.title);
+    assert.ok(locale.settings.sync.configure.title);
   }
 });
 
 test("retired HTML history maintenance is absent from preferences and its action handler", () => {
   assert.doesNotMatch(schema, /localData\.(repairHtml|undoHtmlRepair)/);
   assert.doesNotMatch(action, /maintainHtmlHistory|confirmHtmlMaintenance/);
-  assert.doesNotMatch(read("src-tauri/src/lib.rs"), /commands::maintain_html_history/);
+  assert.doesNotMatch(
+    read("src-tauri/src/lib.rs"),
+    /commands::maintain_html_history/,
+  );
   assert.doesNotMatch(read("src/commands/index.ts"), /maintainHtmlHistory/);
   for (const language of ["zh-CN", "en-US"]) {
     const { schema: locale } = JSON.parse(
@@ -72,6 +77,9 @@ test("actual preference search resolves MCP and never returns retired maintenanc
       const results = searchPreferenceSettings("MCP", translate);
       assert.equal(results[0]?.tab.id, "mcp");
       assert.equal(results[0]?.setting.id, "mcp.collaboration");
+      const sync = searchPreferenceSettings("WebDAV", translate);
+      assert.equal(sync[0]?.tab.id, "sync");
+      assert.equal(sync[0]?.setting.id, "sync.configure");
       assert.equal(
         searchPreferenceSettings("HTML", translate).some(({ setting }) =>
           /repairHtml|undoHtmlRepair/.test(setting.id),
@@ -83,4 +91,19 @@ test("actual preference search resolves MCP and never returns retired maintenanc
     await server.close();
     globalThis.window = previousWindow;
   }
+});
+
+test("sync is lazy and keeps unsupported providers unavailable", () => {
+  assert.match(schema, /id: "sync.configure"/);
+  assert.match(action, /lazy\(\(\) => import\("\.\.\/CloudSyncModal"\)\)/);
+  const modal = read("src/pages/Preference/components/CloudSyncModal.tsx");
+  for (const kind of ["local", "webDav", "s3", "drive"]) {
+    assert.ok(modal.includes(`kind: "${kind}"`));
+  }
+  assert.match(modal, /disabled: true,[^{}]*value: "baidu"/);
+  assert.doesNotMatch(modal, /localStorage|sessionStorage|useEffect/);
+  const native = read("src-tauri/src/commands/cloud_sync.rs");
+  assert.match(native, /reviewed_sync_items/);
+  assert.match(native, /confirm\(&app/);
+  assert.match(native, /cloud_sync::seal/);
 });

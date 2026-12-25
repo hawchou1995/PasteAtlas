@@ -601,7 +601,9 @@ export type CloudSyncLocation =
   | {
       kind: "webDav";
       request: { url: string; username: string; password: string };
-    };
+    }
+  | { kind: "s3"; request: { url: string } }
+  | { kind: "drive"; request: { snapshotId: string; accessToken: string } };
 
 export const cloudSyncExport = (
   items: McpReviewedItem[],
@@ -615,7 +617,6 @@ export const cloudSyncExport = (
   });
 
 export interface CloudSyncImportResult {
-  items: string[];
   approved: boolean;
   appended: number;
   skipped: number;
