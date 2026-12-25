@@ -587,6 +587,36 @@ mod tests {
         assert!(!path.exists());
     }
     #[test]
+    fn hash_failure_leaves_no_installed_or_staging_files() {
+        let worker = b"synthetic test worker, never executed";
+        let worker_sha = sha_stream(Cursor::new(worker), io::sink(), worker.len() as u64, worker.len() as u64).unwrap();
+        let members = manifest_members(PaddlePreset::Tiny, &worker_sha).unwrap();
+        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let mut z = ZipWriter::new(Cursor::new(Vec::new()));
+        for member in &members {
+            z.start_file(&member.name, opts).unwrap();
+            if let Some(len) = member.exact_size {
+                // Correct length but incorrect digest: streaming extraction must fail.
+                let zeros = [0u8; 65536];
+                let mut left = len;
+                while left > 0 {
+                    let n = left.min(zeros.len() as u64) as usize;
+                    z.write_all(&zeros[..n]).unwrap();
+                    left -= n as u64;
+                }
+            } else {
+                z.write_all(worker).unwrap();
+            }
+        }
+        let mut cursor = z.finish().unwrap();
+        let length = cursor.get_ref().len() as u64;
+        preflight_zip(&mut cursor, length).unwrap();
+        let archive = ZipArchive::new(cursor).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(stage_pack(archive, tmp.path(), &worker_sha).is_err());
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(),0);
+    }
+    #[test]
     fn strict_worker_response_geometry_and_text() {
         let valid = br#"{"version":1,"text":"hello world","width":20,"height":30,"words":[{"text":"hello world","x":0,"y":0,"width":18,"height":12,"confidence":0.9}]}"#;
         assert!(parse_response(valid,20,30).is_ok());
