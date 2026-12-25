@@ -2,9 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod category_rules;
 pub mod detect;
 pub mod image_text;
 pub mod secrets;
+pub mod theme_css;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "sqlite-types", derive(sqlx::Type))]

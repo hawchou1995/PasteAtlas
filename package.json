@@ -1,7 +1,7 @@
 {
   "name": "pasteatlas",
   "private": true,
-  "version": "0.6.0-alpha.5",
+  "version": "0.6.0-alpha.6",
   "description": "Local-first open-source clipboard workbench for Windows and macOS.",
   "author": "HawChow; derived from EcoPaste by ayangweb",
   "license": "Apache-2.0",

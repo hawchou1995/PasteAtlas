@@ -1,94 +1,28 @@
-//! Bounded, local regular-expression categorization. Compile at configuration changes only.
-
-use regex::{Regex, RegexBuilder};
-
-use super::CategoryRule;
+//! Tauri host adapter for the shared local category-rule engine.
 use crate::core::{AppError, Result};
-use crate::db::models::{ClipboardItem, ClipboardKind};
-
-pub const MAX_RULES: usize = 32;
-pub const MAX_PATTERN_BYTES: usize = 512;
-pub const MAX_MATCH_BYTES: usize = 16 * 1024;
+use crate::db::models::ClipboardItem;
+use paste3000_core::category_rules::{self as shared, CategoryRule, RuleCandidate};
 
 #[derive(Default)]
-pub struct CompiledRules(Vec<(usize, String, Regex)>);
+pub struct CompiledRules(shared::CompiledRules);
 
 impl CompiledRules {
     pub fn compile(rules: &[CategoryRule]) -> Result<Self> {
-        if rules.len() > MAX_RULES {
-            return Err(invalid("too many category rules (maximum 32)"));
-        }
-        let mut compiled = Vec::new();
-        for (index, rule) in rules.iter().enumerate() {
-            if rule.name.trim().is_empty()
-                || rule.name.chars().count() > 32
-                || rule.group_id.trim().is_empty()
-                || rule.group_id.len() > 128
-                || rule.pattern.trim().is_empty()
-                || rule.pattern.len() > MAX_PATTERN_BYTES
-            {
-                return Err(invalid(&format!(
-                    "invalid name, category or pattern length in rule {}",
-                    index + 1
-                )));
-            }
-            // Validate disabled rules too (so enabling them never silently fails).
-            // Bound compile memory/automaton cache; unsupported syntax fails at save/preview.
-            let regex = RegexBuilder::new(&rule.pattern)
-                .size_limit(128 * 1024)
-                .dfa_size_limit(256 * 1024)
-                .nest_limit(64)
-                .build()
-                .map_err(|_| invalid(&format!("invalid or too complex regex in rule {}", index + 1)))?;
-            if rule.enabled {
-                compiled.push((index, rule.group_id.clone(), regex));
-            }
-        }
-        Ok(Self(compiled))
+        shared::CompiledRules::compile(rules).map(Self).map_err(|e| AppError::Other(anyhow::Error::new(e)))
     }
-
     pub fn first_match(&self, sample: &str) -> Result<Option<usize>> {
-        if sample.len() > MAX_MATCH_BYTES {
-            return Err(invalid("category rule sample exceeds 16 KiB"));
-        }
-        Ok(self
-            .0
-            .iter()
-            .find(|(_, _, regex)| regex.is_match(sample))
-            .map(|(index, _, _)| *index))
+        self.0.first_match(sample).map_err(|e| AppError::Other(anyhow::Error::new(e)))
     }
-
-    /// Match the plain search representation of accepted new text only. Do not truncate
-    /// long text (doing so would change the meaning of anchors). Never inspect marked secrets.
-    /// Iterate lazily in priority order: stop after the first target that still exists.
-    pub fn matching_groups<'a>(
-        &'a self,
-        item: &'a ClipboardItem,
-    ) -> impl Iterator<Item = &'a str> + 'a {
-        let text = if item.kind != ClipboardKind::Text
-            || item.is_sensitive
-            || item.group_id.is_some()
-        {
-            None
-        } else {
-            item.search_text
-                .as_deref()
-                .filter(|text| text.len() <= MAX_MATCH_BYTES)
-        };
-        let rules = if text.is_some() { self.0.as_slice() } else { &[] };
-        rules.iter()
-            .filter(move |(_, _, regex)| text.is_some_and(|text| regex.is_match(text)))
-            .map(|(_, group, _)| group.as_str())
+    pub fn matching_groups<'a>(&'a self, item: &'a ClipboardItem) -> impl Iterator<Item = &'a str> + 'a {
+        self.0.matching_groups(RuleCandidate { kind: item.kind, is_sensitive: item.is_sensitive, has_group: item.group_id.is_some(), search_text: item.search_text.as_deref() })
     }
-}
-
-fn invalid(message: &str) -> AppError {
-    AppError::Other(anyhow::anyhow!("{message}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use paste3000_core::category_rules::{MAX_RULES, MAX_PATTERN_BYTES, MAX_MATCH_BYTES};
+    use crate::db::models::ClipboardKind;
     use crate::clipboard::{build_item, ClipboardPayload, ImageStore, TextPayload};
 
     fn rule(pattern: &str, group: &str, enabled: bool) -> CategoryRule {
