@@ -73,5 +73,5 @@ for ($trial=1;$trial -le 3;$trial++) {
         if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err }
     }
 }
-@{status='collected';version='0.6.0-alpha.1';scope='UI-only synthetic 10000 rows; no watcher/SQLite/OCR/MCP/sync; show return is not first paint/hotkey; foreground sample not controlled target; no clipboard';executableBytes=(Get-Item -LiteralPath $exePath).Length;compressedExeZipBytes=(Get-Item -LiteralPath (Join-Path $root 'prototype.zip')).Length;trials=$results} | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath slint-benchmark.json -Encoding UTF8
+@{status='collected';version='0.6.0-alpha.2';scope='UI-only synthetic 10000 rows; no watcher/SQLite/OCR/MCP/sync; show return is not first paint/hotkey; foreground sample not controlled target; no clipboard';executableBytes=(Get-Item -LiteralPath $exePath).Length;compressedExeZipBytes=(Get-Item -LiteralPath (Join-Path $root 'prototype.zip')).Length;trials=$results} | ConvertTo-Json -Depth 9 | Set-Content -LiteralPath slint-benchmark.json -Encoding UTF8
 Get-Content -LiteralPath slint-benchmark.json

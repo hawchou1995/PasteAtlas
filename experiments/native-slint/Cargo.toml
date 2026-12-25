@@ -1,12 +1,15 @@
 [package]
 name = "paste3000-native-spike"
-version = "0.6.0-alpha.1"
+version = "0.6.0-alpha.2"
 edition = "2021"
 publish = false
 
 [dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-software", "software-renderer-systemfonts", "accessibility", "unstable-winit-030"] }
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+
+clipboard-rs = '=0.3.5'
+global-hotkey = '=0.8.0'
 
 [profile.release]
 strip = "symbols"

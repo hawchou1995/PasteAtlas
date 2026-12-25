@@ -1,4 +1,5 @@
-//! Disposable feasibility spike; never accesses real clipboard/history.
+//! Disposable feasibility spike; synthetic guest data only.
+mod focus_lab;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{rc::Rc, time::{Duration, Instant}};
 
@@ -59,7 +60,8 @@ fn event(start: Instant, name: &str, extra: &str) {
     std::io::stdout().flush().expect("event flush");
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() != Some("--guest-benchmark")
+    let mode = std::env::args().nth(1);
+    if !matches!(mode.as_deref(), Some("--guest-benchmark" | "--guest-focus"))
         || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
         || std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted")
         || std::env::var("RUNNER_OS").as_deref() != Ok("Windows") {
@@ -86,6 +88,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     panel.on_choose(move |row| {
         if let Some(p) = weak.upgrade() { p.set_selected(row); }
     });
+    if mode.as_deref() == Some("--guest-focus") {
+        let target = std::env::args().nth(2).ok_or("missing target")?.parse()?;
+        let pid = std::env::args().nth(3).ok_or("missing pid")?.parse()?;
+        return focus_lab::run(panel, start, target, pid);
+    }
     Timer::single_shot(Duration::ZERO, move || event(start, "ready", ",\"rows\":10000"));
     let weak = panel.as_weak();
     Timer::single_shot(Duration::from_secs(20), move || {

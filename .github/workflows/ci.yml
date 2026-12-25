@@ -144,6 +144,9 @@ jobs:
       - name: Native UI timing and RAM
         shell: pwsh
         run: ./scripts/benchmark-slint-guest.ps1 -Exe experiments/native-slint/target/release/paste3000-native-spike.exe
+      - name: Controlled hotkey and paste
+        shell: pwsh
+        run: pwsh -NoProfile -STA -File ./scripts/benchmark-slint-focus.ps1 -Exe experiments/native-slint/target/release/paste3000-native-spike.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -151,6 +154,7 @@ jobs:
           path: |
             benchmark.json
             slint-benchmark.json
+            focus-lab.json
             native-dependencies.txt
             experiments/native-slint/Cargo.lock
           if-no-files-found: warn
