@@ -1248,6 +1248,111 @@ Box	2"));
     }
 
     #[tokio::test]
+    async fn history_execution_baseline_preserves_projected_values_and_defaults() {
+        use crate::db::apps::upsert_app;
+        use crate::db::models::{ClipboardApp, ClipboardSubKind};
+
+        let pool = memory_pool().await;
+        let created_at = DateTime::from_timestamp(1_700_000_100, 123_456_789).unwrap();
+        let updated_at = DateTime::from_timestamp(1_700_000_200, 987_654_321).unwrap();
+        insert_group(&pool, &ClipboardGroup {
+            id: "projection-group".into(),
+            name: "Synthetic group".into(),
+            icon: "fixture".into(),
+            is_hidden: false,
+            sort_order: 0,
+            created_at,
+            updated_at,
+        }).await.unwrap();
+        upsert_app(&pool, &ClipboardApp {
+            id: "projection-app".into(),
+            name: "Synthetic source".into(),
+            icon_file: Some("fixture-icon.png".into()),
+            platform: Platform::Windows,
+            created_at,
+            updated_at,
+        }).await.unwrap();
+
+        // Populate every available projected column to catch omitted/swapped
+        // fields in a future typed-row conversion. No path is ever opened.
+        let mut rich = sample_item("projection'row");
+        rich.kind = ClipboardKind::Files;
+        rich.sub_kind = Some(ClipboardSubKind::Path);
+        rich.group_id = Some("projection-group".into());
+        rich.source_app_id = Some("projection-app".into());
+        rich.content = "fixture-file-a\nfixture-file-b".into();
+        rich.content_hash = content_hash(rich.kind, &rich.content);
+        rich.search_text = Some("synthetic searchable".into());
+        rich.summary = Some("synthetic summary".into());
+        rich.file_types = Some("f,d".into());
+        rich.size = Some(9_876_543);
+        rich.width = Some(120);
+        rich.height = Some(90);
+        rich.use_count = 123;
+        rich.is_favorite = true;
+        rich.is_pinned = true;
+        rich.is_sensitive = true;
+        rich.platform = Platform::Windows;
+        rich.note = Some("synthetic note".into());
+        rich.created_at = created_at;
+        rich.updated_at = updated_at;
+
+        let nulls = sample_item("null-columns");
+        insert_item(&pool, &rich).await.unwrap();
+        insert_item(&pool, &nulls).await.unwrap();
+
+        let (page, count) = query_items_page(&pool, &ClipboardItemQuery::default()).await.unwrap();
+        assert_eq!(count, 2);
+        assert_eq!(ids(&page), ["projection'row", "null-columns"]);
+
+        let mut expected_rich = rich.clone();
+        expected_rich.source_app_name = Some("Synthetic source".into());
+        expected_rich.source_app_icon_file = Some("fixture-icon.png".into());
+        let mut expected_nulls = nulls.clone();
+        expected_nulls.content.clear(); // text list projection, not full history
+        expected_nulls.search_text = None;
+        for (projected, expected) in page.iter().zip([&expected_rich, &expected_nulls]) {
+            assert_eq!(serde_json::to_value(projected).unwrap(), serde_json::to_value(expected).unwrap());
+            assert_eq!(projected.created_at, expected.created_at);
+            assert_eq!(projected.updated_at, expected.updated_at);
+            assert!(projected.source_app_icon_path.is_none());
+            assert!(projected.image_thumbnail_path.is_none());
+            assert!(projected.file_entries.is_none());
+            assert!(projected.files_preview_kind.is_none());
+            assert!(projected.available_actions.is_empty());
+            assert!(projected.color_preview.is_none());
+            assert!(projected.display_created_at.is_empty());
+            let by_id = find_item_for_list_by_id(&pool, &projected.id).await.unwrap().unwrap();
+            assert_eq!(serde_json::to_value(by_id).unwrap(), serde_json::to_value(expected).unwrap());
+        }
+        assert!(find_item_for_list_by_id(&pool, "absent").await.unwrap().is_none());
+        let full = find_item_by_id(&pool, &rich.id).await.unwrap().unwrap();
+        assert_eq!(serde_json::to_value(full).unwrap(), serde_json::to_value(&rich).unwrap());
+        let full = find_item_by_id(&pool, &nulls.id).await.unwrap().unwrap();
+        assert_eq!(serde_json::to_value(full).unwrap(), serde_json::to_value(&nulls).unwrap());
+    }
+
+    #[tokio::test]
+    async fn history_execution_baseline_preserves_host_error_contexts() {
+        let pool = memory_pool().await;
+        pool.close().await;
+        let query = ClipboardItemQuery::default();
+        let prepared = PreparedHistoryQuery::new(&query);
+        assert_eq!(
+            fetch_items(&pool, &prepared).await.unwrap_err().to_string(),
+            "failed to query clipboard items"
+        );
+        assert_eq!(
+            fetch_items_count(&pool, &prepared).await.unwrap_err().to_string(),
+            "failed to count filtered clipboard items"
+        );
+        assert_eq!(
+            find_item_for_list_by_id(&pool, "absent").await.unwrap_err().to_string(),
+            "failed to find clipboard item (list view) by id"
+        );
+    }
+
+    #[tokio::test]
     async fn history_read_query_contract_preserves_existing_rows_filters_and_projections() {
         use crate::db::apps::upsert_app;
         use crate::db::models::ClipboardApp;
