@@ -295,6 +295,7 @@
         },
         "ocrPort": {
           "description": "0 = 默认（PaddleX 8080；Umi-OCR 1224），否则 1024-65535。仅支持 127.0.0.1。",
+          "invalid": "端口必须为 0（默认）或 1024–65535 的整数。",
           "title": "本地 OCR 端口"
         },
         "ocrProvider": {

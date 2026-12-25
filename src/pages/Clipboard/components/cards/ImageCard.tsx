@@ -104,6 +104,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
           >
             <p className="text-ant-secondary text-xs">{t("ocr.warning")}</p>
             <Input.TextArea
+              aria-label={t("ocr.title")}
               autoSize={{ maxRows: 12, minRows: 4 }}
               readOnly
               value={result}

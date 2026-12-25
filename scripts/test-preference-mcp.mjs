@@ -107,3 +107,18 @@ test("sync is lazy and keeps unsupported providers unavailable", () => {
   assert.match(native, /confirm\(&app/);
   assert.match(native, /cloud_sync::seal/);
 });
+
+test("busy confirmation dialogs stay open and invalid OCR ports are not submitted", () => {
+  for (const name of ["McpCollaborationModal", "CloudSyncModal"]) {
+    const modal = read(`src/pages/Preference/components/${name}.tsx`);
+    assert.ok(modal.includes("keyboard={!busy}"));
+    assert.ok(modal.includes("mask={{ closable: !busy }}"));
+  }
+  const number = read(
+    "src/pages/Preference/components/settingControls/NumberControl.tsx",
+  );
+  assert.ok(number.includes('setting.id === "capture.ocrPort"'));
+  assert.ok(number.includes("Number.isInteger(current)"));
+  assert.ok(number.includes("current < 1024"));
+  assert.ok(number.includes("setDraft(value)"));
+});

@@ -131,7 +131,7 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
       closable={!busy}
       footer={null}
       keyboard={!busy}
-      maskClosable={!busy}
+      mask={{ closable: !busy }}
       onCancel={onClose}
       open
       title={t("加密云同步 · 快照", "Encrypted sync · snapshots")}
@@ -148,6 +148,7 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
           type="warning"
         />
         <Select
+          aria-label={t("同步提供商", "Sync provider")}
           disabled={busy}
           onChange={(value) => {
             if (
@@ -191,7 +192,7 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
               )}
             </Typography.Text>
             <Input
-              aria-label="WebDAV object URL"
+              aria-label={t("WebDAV 快照地址", "WebDAV object URL")}
               autoComplete="off"
               disabled={busy}
               maxLength={2048}
@@ -209,14 +210,14 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
                     endpoint.protocol !== "https:" ||
                     !endpoint.pathname.endsWith("/")
                   )
-                    return;
+                    throw new Error("invalid folder URL");
                   if (
                     endpoint.username ||
                     endpoint.password ||
                     endpoint.search ||
                     endpoint.hash
                   )
-                    return;
+                    throw new Error("folder URL must not contain credentials");
                   endpoint.pathname += `paste3000-${id}.paste3000sync`;
                   setUrl(endpoint.toString());
                 } catch {
@@ -235,7 +236,7 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
               )}
             </Button>
             <Input
-              aria-label="WebDAV username"
+              aria-label={t("WebDAV 用户名", "WebDAV username")}
               autoComplete="off"
               disabled={busy}
               maxLength={256}
@@ -244,7 +245,7 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
               value={username}
             />
             <Input.Password
-              aria-label="WebDAV app password"
+              aria-label={t("WebDAV 应用密码", "WebDAV app password")}
               autoComplete="new-password"
               disabled={busy}
               maxLength={1024}
@@ -263,11 +264,12 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
               )}
             </Typography.Text>
             <Input.Password
-              aria-label="S3 presigned URL"
+              aria-label={t("S3 预签名地址", "S3 presigned URL")}
               autoComplete="new-password"
               disabled={busy}
               maxLength={8192}
               onChange={(event) => setPresignedUrl(event.target.value)}
+              placeholder={t("S3 预签名 HTTPS 地址", "S3 presigned HTTPS URL")}
               value={presignedUrl}
             />
           </div>
@@ -296,11 +298,18 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
               {t("生成新快照 ID", "Generate snapshot ID")}
             </Button>
             <Input.Password
-              aria-label="Google Drive scoped access token"
+              aria-label={t(
+                "Google Drive 受限短期令牌",
+                "Google Drive scoped access token",
+              )}
               autoComplete="new-password"
               disabled={busy}
               maxLength={2048}
               onChange={(event) => setAccessToken(event.target.value)}
+              placeholder={t(
+                "drive.appdata 短期令牌",
+                "drive.appdata access token",
+              )}
               value={accessToken}
             />
           </div>
@@ -343,6 +352,7 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
           </Button>
           <Select
             allowClear
+            aria-label={t("同步分组", "Sync group")}
             disabled={busy}
             onChange={(value) => {
               setGroup(value);

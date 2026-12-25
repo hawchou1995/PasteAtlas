@@ -116,7 +116,7 @@
   "ocr": {
     "copyMarkdown": "复制 Markdown",
     "copyTsv": "复制 TSV",
-    "layoutHint": "HTML 以原图像素尺寸保存识别文字的位置，保留相对排版；不保留原图字体、表格边框、印章或合并单元格。",
+    "layoutHint": "HTML 以原图像素尺寸保存识别文字的位置，保留相对排版；不保留原图字体、表格边框、印章或合并单元格。 保存版式会重新识别，自定义服务需再次确认。",
     "layoutSaved": "已保存版式 HTML",
     "open": "查看 / 识别文字",
     "running": "识别中…",
