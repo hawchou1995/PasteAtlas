@@ -31,8 +31,16 @@ $entries = @(Get-PasteAtlasInstall)
 if ($entries.Count -ne 1 -or $entries[0].DisplayVersion -ne $version) {
     throw "Expected one installed PasteAtlas $version entry."
 }
-$installDir = $entries[0].InstallLocation
-if ([string]::IsNullOrWhiteSpace($installDir)) { throw 'Installer did not register an install directory.' }
+$installDir = ([string]$entries[0].InstallLocation).Trim()
+# Tauri/NSIS stores InstallLocation with a surrounding pair of quotes.
+if ($installDir.StartsWith('"') -and $installDir.EndsWith('"') -and $installDir.Length -gt 2) {
+    $installDir = $installDir.Substring(1, $installDir.Length - 2)
+}
+if ([string]::IsNullOrWhiteSpace($installDir) -or $installDir.Contains('"') -or
+    $installDir -notmatch '^[A-Za-z]:\\') {
+    throw 'Installer did not register a valid absolute install directory.'
+}
+$installDir = (Resolve-Path -LiteralPath $installDir).Path
 foreach ($relative in @('PasteAtlas.exe', 'uninstall.exe', 'mcp\pasteatlas-collaboration.mjs', 'mcp\packs.mjs')) {
     if (!(Test-Path -LiteralPath (Join-Path $installDir $relative) -PathType Leaf)) {
         throw "Missing installed artifact: $relative"
