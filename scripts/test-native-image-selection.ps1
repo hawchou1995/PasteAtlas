@@ -128,7 +128,18 @@ try {
  } 'visible Paste3000 clipboard window'
  Invoke-Button $root 'Select text on image'
  [void](Wait-For {Find-UI $root 'Select all' ([Windows.Automation.ControlType]::Button)} 'OCR completed and image ready' 100)
- $canvas=Wait-For {Find-UI $root 'Select text on image' ([Windows.Automation.ControlType]::Image)} 'actual preview image accessible bounds'
+ $canvas=Wait-For {
+  # The rendered source image and SVG text overlay have the same accessible
+  # name. Only accept them as one target when their actual screen bounds agree.
+  $cond=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Select text on image')
+  $images=@($root.FindAll([Windows.Automation.TreeScope]::Descendants,$cond) | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Image -and !$_.Current.IsOffscreen})
+  if($images.Count -eq 1){return $images[0]}
+  if($images.Count -eq 2){
+    $a=$images[0].Current.BoundingRectangle;$b=$images[1].Current.BoundingRectangle
+    if([Math]::Abs($a.Left-$b.Left) -le 1 -and [Math]::Abs($a.Top-$b.Top) -le 1 -and [Math]::Abs($a.Width-$b.Width) -le 1 -and [Math]::Abs($a.Height-$b.Height) -le 1){return $images[0]}
+    Write-Host "Image/overlay bounds differ: $a vs $b"
+  }
+ } 'actual preview image accessible bounds'
  $rect=$canvas.Current.BoundingRectangle
  if($rect.Width -lt 150 -or $rect.Height -lt 20 -or [Math]::Abs($rect.Width/$rect.Height-$geometry.width/$geometry.height) -gt 0.35){throw 'Preview bounds do not match source aspect ratio'}
  $sx=[int]($rect.Left+$start.x*$rect.Width/$geometry.width)
@@ -155,6 +166,6 @@ try {
  Write-Host 'PASS: actual installed app substring clipboard and source integrity'
 }catch{
  Screenshot 'failure.png'
- if($root){$root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)|ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name)" }|Set-Content -LiteralPath (Join-Path $qa 'uia.txt') -Encoding UTF8}
+ if($root){$root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)|ForEach-Object { "$($_.Current.ControlType.ProgrammaticName) $($_.Current.Name) $($_.Current.BoundingRectangle)" }|Set-Content -LiteralPath (Join-Path $qa 'uia.txt') -Encoding UTF8}
  throw
 }finally{$main.Refresh();if(!$main.HasExited){Stop-Process -Id $main.Id -Force;$main.WaitForExit()}}
