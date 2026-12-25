@@ -2,7 +2,8 @@
   "bundle": {
     "resources": {
       "assets/tray-mac.ico": "assets/tray-mac.ico",
-      "../integrations/mcp/pasteatlas-collaboration.mjs": "mcp/pasteatlas-collaboration.mjs"
+      "../integrations/mcp/pasteatlas-collaboration.mjs": "mcp/pasteatlas-collaboration.mjs",
+      "../integrations/mcp/packs.mjs": "mcp/packs.mjs"
     }
   },
   "identifier": "app.pasteatlas.desktop"
