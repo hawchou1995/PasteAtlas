@@ -36,4 +36,3 @@ pub enum Platform {
     Macos,
     Windows,
 }
-

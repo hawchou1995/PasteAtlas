@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.96.0 --profile minimal
-      - run: cargo +1.96.0 test --manifest-path crates/paste-core/Cargo.toml --no-default-features
+      - run: cargo +1.96.0 test --locked --manifest-path crates/paste-core/Cargo.toml --no-default-features
       - uses: actions/upload-artifact@v4
         with:
           name: Paste3000-core-lock
@@ -67,7 +67,7 @@ jobs:
       - run: pnpm build
       - run: pnpm test:routes
       - run: rustup toolchain install 1.96.0 --profile minimal
-      - run: cargo +1.96.0 test --manifest-path crates/paste-core/Cargo.toml --no-default-features
+      - run: cargo +1.96.0 test --locked --manifest-path crates/paste-core/Cargo.toml --no-default-features
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Download exact verified Small pack for guest lifecycle regression
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.paddle_lifecycle }}
