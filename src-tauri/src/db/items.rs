@@ -506,6 +506,13 @@ mod tests {
         items.iter().map(|item| item.id.as_str()).collect()
     }
 
+    fn metadata_sqlx_error(error: &crate::core::AppError) -> Option<&sqlx::Error> {
+        match error {
+            crate::core::AppError::Other(error) => error.downcast_ref::<sqlx::Error>(),
+            _ => None,
+        }
+    }
+
     #[tokio::test]
     async fn history_metadata_baseline_preserves_fields_and_order() {
         let pool = memory_pool().await;
@@ -560,7 +567,7 @@ mod tests {
 
         let error = update_item_group(&pool, id, Some("missing group")).await.unwrap_err();
         assert_eq!(error.to_string(), "failed to update clipboard item group");
-        assert!(matches!(error.downcast_ref::<sqlx::Error>(),
+        assert!(matches!(metadata_sqlx_error(&error),
             Some(sqlx::Error::Database(error)) if error.is_foreign_key_violation()));
         assert_eq!(snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap()), expected);
         update_item_group(&pool, id, None).await.unwrap();
@@ -578,10 +585,10 @@ mod tests {
         let missing = "missing's fixture";
         let error = toggle_item_favorite(&pool, missing).await.unwrap_err();
         assert_eq!(error.to_string(), "failed to toggle clipboard item favorite");
-        assert!(matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::RowNotFound)));
+        assert!(matches!(metadata_sqlx_error(&error), Some(sqlx::Error::RowNotFound)));
         let error = toggle_item_pinned(&pool, missing).await.unwrap_err();
         assert_eq!(error.to_string(), "failed to toggle clipboard item pinned");
-        assert!(matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::RowNotFound)));
+        assert!(matches!(metadata_sqlx_error(&error), Some(sqlx::Error::RowNotFound)));
         mark_item_favorite(&pool, missing).await.unwrap();
         update_item_group(&pool, missing, Some("missing group")).await.unwrap();
         update_item_group(&pool, missing, None).await.unwrap();
@@ -594,7 +601,7 @@ mod tests {
             (update_item_group(&pool, missing, None).await.unwrap_err(), "failed to update clipboard item group"),
         ] {
             assert_eq!(error.to_string(), context);
-            assert!(matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::PoolClosed)));
+            assert!(matches!(metadata_sqlx_error(&error), Some(sqlx::Error::PoolClosed)));
         }
     }
 
