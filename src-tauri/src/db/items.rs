@@ -507,6 +507,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn history_metadata_baseline_preserves_fields_and_order() {
+        let pool = memory_pool().await;
+        let group_id = "group's fixture";
+        let ts = DateTime::from_timestamp(1_700_000_000, 123_456_789).unwrap();
+        insert_group(&pool, &ClipboardGroup {
+            id: group_id.into(),
+            name: "Fixture".into(),
+            icon: "fixture".into(),
+            is_hidden: false,
+            sort_order: 0,
+            created_at: ts,
+            updated_at: ts,
+        }).await.unwrap();
+        let id = "item's fixture";
+        let mut item = sample_item(id);
+        item.created_at = ts;
+        item.updated_at = ts;
+        item.note = Some("synthetic note".into());
+        item.summary = Some("synthetic summary".into());
+        item.search_text = Some("synthetic search".into());
+        item.use_count = 9;
+        item.is_sensitive = true;
+        insert_item(&pool, &item).await.unwrap();
+        let mut newer = sample_item("newer");
+        newer.updated_at = DateTime::from_timestamp(1_700_000_001, 0).unwrap();
+        newer.created_at = newer.updated_at;
+        insert_item(&pool, &newer).await.unwrap();
+
+        let snapshot = |item: ClipboardItem| serde_json::to_value(item).unwrap();
+        let before = snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap());
+        let unrelated = snapshot(find_item_by_id(&pool, "newer").await.unwrap().unwrap());
+        let mut expected = before.clone();
+
+        assert!(toggle_item_favorite(&pool, id).await.unwrap());
+        expected["isFavorite"] = true.into();
+        assert_eq!(snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap()), expected);
+        mark_item_favorite(&pool, id).await.unwrap();
+        mark_item_favorite(&pool, id).await.unwrap();
+        assert_eq!(snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap()), expected);
+        assert!(!toggle_item_favorite(&pool, id).await.unwrap());
+        assert_eq!(snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap()), before);
+        mark_item_favorite(&pool, id).await.unwrap();
+
+        assert!(toggle_item_pinned(&pool, id).await.unwrap());
+        expected["isPinned"] = true.into();
+        assert_eq!(ids(&query_items(&pool, &ClipboardItemQuery::default()).await.unwrap()), [id, "newer"]);
+        update_item_group(&pool, id, Some(group_id)).await.unwrap();
+        expected["groupId"] = group_id.into();
+        update_item_group(&pool, id, Some(group_id)).await.unwrap();
+        assert_eq!(snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap()), expected);
+
+        let error = update_item_group(&pool, id, Some("missing group")).await.unwrap_err();
+        assert_eq!(error.to_string(), "failed to update clipboard item group");
+        assert!(matches!(error.downcast_ref::<sqlx::Error>(),
+            Some(sqlx::Error::Database(error)) if error.is_foreign_key_violation()));
+        assert_eq!(snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap()), expected);
+        update_item_group(&pool, id, None).await.unwrap();
+        expected["groupId"] = serde_json::Value::Null;
+        assert!(!toggle_item_pinned(&pool, id).await.unwrap());
+        expected["isPinned"] = false.into();
+        assert_eq!(snapshot(find_item_by_id(&pool, id).await.unwrap().unwrap()), expected);
+        assert_eq!(snapshot(find_item_by_id(&pool, "newer").await.unwrap().unwrap()), unrelated);
+        assert_eq!(ids(&query_items(&pool, &ClipboardItemQuery::default()).await.unwrap()), ["newer", id]);
+    }
+
+    #[tokio::test]
+    async fn history_metadata_baseline_preserves_missing_and_closed_pool_semantics() {
+        let pool = memory_pool().await;
+        let missing = "missing's fixture";
+        let error = toggle_item_favorite(&pool, missing).await.unwrap_err();
+        assert_eq!(error.to_string(), "failed to toggle clipboard item favorite");
+        assert!(matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::RowNotFound)));
+        let error = toggle_item_pinned(&pool, missing).await.unwrap_err();
+        assert_eq!(error.to_string(), "failed to toggle clipboard item pinned");
+        assert!(matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::RowNotFound)));
+        mark_item_favorite(&pool, missing).await.unwrap();
+        update_item_group(&pool, missing, Some("missing group")).await.unwrap();
+        update_item_group(&pool, missing, None).await.unwrap();
+        assert!(find_item_by_id(&pool, missing).await.unwrap().is_none());
+        pool.close().await;
+        for (error, context) in [
+            (toggle_item_favorite(&pool, missing).await.unwrap_err(), "failed to toggle clipboard item favorite"),
+            (mark_item_favorite(&pool, missing).await.unwrap_err(), "failed to mark clipboard item favorite"),
+            (toggle_item_pinned(&pool, missing).await.unwrap_err(), "failed to toggle clipboard item pinned"),
+            (update_item_group(&pool, missing, None).await.unwrap_err(), "failed to update clipboard item group"),
+        ] {
+            assert_eq!(error.to_string(), context);
+            assert!(matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::PoolClosed)));
+        }
+    }
+
+    #[tokio::test]
     async fn insert_and_find_by_id_roundtrip() {
         let pool = memory_pool().await;
         insert_item(&pool, &sample_item("a")).await.unwrap();
