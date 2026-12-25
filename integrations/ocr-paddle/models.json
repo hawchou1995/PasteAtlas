@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "source": "https://github.com/mg-chao/snow-apps/blob/7413717f19ddbb6a69e355794f07251f147b683b/snow_shot/packaging/snow-shot-ocr-asset-manifest.json",
+  "engine": "https://github.com/mg-chao/simd-paddle-ocr-rs",
+  "engineRevision": "3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3",
+  "modelLicense": "Apache-2.0",
+  "models": [
+    {
+      "preset": "tiny",
+      "id": "ppocrv6-tiny-cd609a1",
+      "detector": "PP-OCRv6_det_tiny.onnx",
+      "recognizer": "PP-OCRv6_rec_tiny.onnx",
+      "dictionary": "ppocrv6_tiny_dict.txt",
+      "files": [
+        {
+          "name": "PP-OCRv6_det_tiny.onnx",
+          "size": 1829618,
+          "sha256": "f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/tiny/PP-OCRv6_det_tiny.onnx"
+        },
+        {
+          "name": "PP-OCRv6_rec_tiny.onnx",
+          "size": 4489813,
+          "sha256": "e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/tiny/PP-OCRv6_rec_tiny.onnx"
+        },
+        {
+          "name": "ppocrv6_tiny_dict.txt",
+          "size": 27156,
+          "sha256": "c5cbe34ef40c29c4df07ed012bf96569cb69a2d2a01a07027e9f13cb832bd9cd",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/tiny/ppocrv6_tiny_dict.txt"
+        }
+      ]
+    },
+    {
+      "preset": "small",
+      "id": "ppocrv6-small-463ea9f",
+      "detector": "PP-OCRv6_det_small.onnx",
+      "recognizer": "PP-OCRv6_rec_small.onnx",
+      "dictionary": "ppocrv6_dict.txt",
+      "files": [
+        {
+          "name": "PP-OCRv6_det_small.onnx",
+          "size": 9929594,
+          "sha256": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/small/PP-OCRv6_det_small.onnx"
+        },
+        {
+          "name": "PP-OCRv6_rec_small.onnx",
+          "size": 21234383,
+          "sha256": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/small/PP-OCRv6_rec_small.onnx"
+        },
+        {
+          "name": "ppocrv6_dict.txt",
+          "size": 74947,
+          "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/small/ppocrv6_dict.txt"
+        }
+      ]
+    },
+    {
+      "preset": "medium",
+      "id": "ppocrv6-medium-f5063c6",
+      "detector": "PP-OCRv6_det_medium.onnx",
+      "recognizer": "PP-OCRv6_rec_medium.onnx",
+      "dictionary": "ppocrv6_dict.txt",
+      "files": [
+        {
+          "name": "PP-OCRv6_det_medium.onnx",
+          "size": 62119454,
+          "sha256": "92078b7355007ccfffcd4c8cd441a3afd4538904d06881b29a155e1e679907c2",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/medium/PP-OCRv6_det_medium.onnx"
+        },
+        {
+          "name": "PP-OCRv6_rec_medium.onnx",
+          "size": 76629984,
+          "sha256": "eef444829dbbe18d7fea59a3f6eb75647518d2b3a9568d27c92e42940204894b",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/medium/PP-OCRv6_rec_medium.onnx"
+        },
+        {
+          "name": "ppocrv6_dict.txt",
+          "size": 74947,
+          "sha256": "b5f2bfe2bdd9448429e3e82b51c789775d9b42f2403d082b00662eb77e401c5d",
+          "url": "https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/medium/ppocrv6_dict.txt"
+        }
+      ]
+    }
+  ]
+}

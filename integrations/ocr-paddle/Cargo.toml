@@ -1,0 +1,18 @@
+[package]
+name = "paste3000-ocr-paddle"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+simd-paddle-ocr-rs = { git = "https://github.com/mg-chao/simd-paddle-ocr-rs.git", rev = "3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3", default-features = true }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
