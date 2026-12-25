@@ -22,36 +22,18 @@ use tauri::{AppHandle, Manager};
 
 use crate::core::Result;
 
-/// SQLite 主库与 WAL / SHM sidecar 所在目录名，挂在 [`app_data_dir`] 下。
-const DB_DIR: &str = "db";
-/// 资源文件（图片、应用图标）的公共父目录名，挂在 [`app_data_dir`] 下。
-const RESOURCES_DIR: &str = "resources";
-/// 用户配置目录名，挂在 [`app_data_dir`] 下。
-const CONFIG_DIR: &str = "config";
-/// 本机运行状态目录名，挂在 [`app_data_dir`] 下。
-const STATE_DIR: &str = "state";
-/// 固定留在 `<app_local_data>/<env>` 的 bootstrap manifest 文件名。
-const STORAGE_MANIFEST_FILENAME: &str = "storage.json";
-/// 写入真实数据根的 identity manifest 文件名，用于识别 EcoPaste 数据目录。
-const STORAGE_IDENTITY_FILENAME: &str = ".pasteatlas-storage.json";
-/// 用户选择父目录后创建的数据子目录名。
-const CUSTOM_DATA_DIR_NAME: &str = "PasteAtlasData";
+use paste3000_core::paths::{storage_identity_path, storage_manifest_path, DataEnvironment, DataFolder};
+
 /// 存储 manifest 格式版本。
 const STORAGE_MANIFEST_VERSION: u16 = 1;
 
-/// 开发环境数据子目录名（`tauri dev`）。
-const DEV_ENV_DIR: &str = "dev";
-/// 生产环境数据子目录名（`tauri build`）。
-const PROD_ENV_DIR: &str = "prod";
+/// Tauri 在 dev 构建设置 cfg!(dev)，保持与既有环境区分完全一致。
+const fn environment() -> DataEnvironment {
+    DataEnvironment::from_dev(cfg!(dev))
+}
 
-/// 当前环境的数据子目录名：dev 构建走 `dev/`，release 构建走 `prod/`。
-/// `cfg!(dev)` 是 Tauri 在 `tauri dev` 时注入的 cfg，与各模块原先选文件名后缀用的判定同源。
 const fn env_dir() -> &'static str {
-    if cfg!(dev) {
-        DEV_ENV_DIR
-    } else {
-        PROD_ENV_DIR
-    }
+    environment().name()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -86,7 +68,7 @@ pub fn bootstrap_dir(app: &AppHandle) -> Result<PathBuf> {
         .path()
         .app_local_data_dir()
         .context("failed to resolve app local data dir")?;
-    Ok(dir.join(env_dir()))
+    Ok(environment().bootstrap_dir(&dir))
 }
 
 /// 默认数据根。未启用自定义数据目录时，真实数据仍落在 `<app_local_data>/<env>`。
@@ -96,7 +78,7 @@ pub fn default_data_dir(app: &AppHandle) -> Result<PathBuf> {
 
 /// 用户选择父目录后创建 EcoPaste 自有数据子目录。
 pub fn custom_data_dir(parent: &Path) -> PathBuf {
-    parent.join(CUSTOM_DATA_DIR_NAME).join(env_dir())
+    environment().custom_data_dir(parent)
 }
 
 /// 返回当前真实数据根、默认数据根，以及是否处于自定义目录。
@@ -201,7 +183,7 @@ pub fn write_storage_identity(data_dir: &Path) -> Result<()> {
         environment: env_dir().to_owned(),
         created_at: Utc::now(),
     };
-    let path = data_dir.join(STORAGE_IDENTITY_FILENAME);
+    let path = storage_identity_path(data_dir);
     let json =
         serde_json::to_string_pretty(&identity).context("failed to serialize storage identity")?;
 
@@ -211,7 +193,7 @@ pub fn write_storage_identity(data_dir: &Path) -> Result<()> {
 
 /// 校验目标目录是否可作为 EcoPaste 数据根：空目录允许使用，已有 identity 时必须匹配。
 pub fn validate_storage_target(data_dir: &Path) -> Result<()> {
-    let identity_path = data_dir.join(STORAGE_IDENTITY_FILENAME);
+    let identity_path = storage_identity_path(data_dir);
     if identity_path.exists() {
         let content = fs::read_to_string(&identity_path)
             .with_context(|| format!("failed to read storage identity {identity_path:?}"))?;
@@ -238,26 +220,22 @@ pub fn validate_storage_target(data_dir: &Path) -> Result<()> {
 
 /// `<app_data_dir>/db`：SQLite 主库与 sidecar 的目录。
 pub fn db_dir(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app_data_dir(app)?.join(DB_DIR))
+    Ok(DataFolder::Database.under(&app_data_dir(app)?))
 }
 
 /// `<app_data_dir>/resources`：图片、应用图标等资源文件的公共父目录。
 pub fn resources_dir(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app_data_dir(app)?.join(RESOURCES_DIR))
+    Ok(DataFolder::Resources.under(&app_data_dir(app)?))
 }
 
 /// `<app_data_dir>/config`：用户偏好配置目录。
 pub fn config_dir(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app_data_dir(app)?.join(CONFIG_DIR))
+    Ok(DataFolder::Config.under(&app_data_dir(app)?))
 }
 
 /// `<app_data_dir>/state`：窗口位置等本机运行状态目录。
 pub fn state_dir(app: &AppHandle) -> Result<PathBuf> {
-    Ok(app_data_dir(app)?.join(STATE_DIR))
-}
-
-fn storage_manifest_path(bootstrap: &Path) -> PathBuf {
-    bootstrap.join(STORAGE_MANIFEST_FILENAME)
+    Ok(DataFolder::State.under(&app_data_dir(app)?))
 }
 
 fn storage_manifest(data_dir: PathBuf) -> StorageManifest {
@@ -295,7 +273,7 @@ fn write_storage_manifest(path: &Path, manifest: &StorageManifest) -> Result<()>
 }
 
 fn has_valid_storage_identity(data_dir: &Path) -> Result<bool> {
-    let identity_path = data_dir.join(STORAGE_IDENTITY_FILENAME);
+    let identity_path = storage_identity_path(data_dir);
     if !identity_path.exists() {
         return Ok(false);
     }
@@ -368,7 +346,7 @@ mod tests {
             created_at: Utc::now(),
         };
         fs::write(
-            temp.path().join(STORAGE_IDENTITY_FILENAME),
+            storage_identity_path(temp.path()),
             serde_json::to_string_pretty(&identity).unwrap(),
         )
         .unwrap();
