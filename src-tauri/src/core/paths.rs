@@ -95,8 +95,12 @@ pub fn storage_location(app: &AppHandle) -> Result<StorageLocation> {
 /// `<data_root>`：当前环境所有持久化位置的根；其下按语义拆分为 db、resources、
 /// config 与 state。真实根由 bootstrap manifest 决定。
 pub fn app_data_dir(app: &AppHandle) -> Result<PathBuf> {
-    let bootstrap = bootstrap_dir(app)?;
-    let default = default_data_dir(app)?;
+    resolve_data_dir(bootstrap_dir(app)?)
+}
+
+// Pure filesystem boundary, exercised without launching Tauri or the clipboard listener.
+fn resolve_data_dir(bootstrap: PathBuf) -> Result<PathBuf> {
+    let default = bootstrap.clone();
     let manifest_path = storage_manifest_path(&bootstrap);
 
     fs::create_dir_all(&bootstrap)
@@ -309,6 +313,58 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).ok();
         }
+    }
+
+    #[test]
+    fn missing_custom_root_preserves_pointer_and_recovers() {
+        let temp = TempDir::new();
+        let bootstrap = temp.path().join("bootstrap");
+        let root = temp.path().join("custom 数据 path");
+        write_storage_identity(&root).unwrap();
+        fs::write(root.join("history.marker"), "synthetic saved history").unwrap();
+        let manifest_path = storage_manifest_path(&bootstrap);
+        write_storage_manifest(&manifest_path, &storage_manifest(root.clone())).unwrap();
+        let manifest = fs::read(&manifest_path).unwrap();
+        let disconnected = temp.path().join("disconnected");
+        fs::rename(&root, &disconnected).unwrap();
+
+        let result = resolve_data_dir(bootstrap.clone());
+        assert!(result.is_err(), "must refuse a missing configured custom root");
+        assert_eq!(fs::read(&manifest_path).unwrap(), manifest);
+        assert!(!bootstrap.join("db").exists());
+        assert!(!bootstrap.join("config").exists());
+        assert!(!root.exists());
+
+        fs::rename(&disconnected, &root).unwrap();
+        assert_eq!(resolve_data_dir(bootstrap).unwrap(), root);
+        assert_eq!(fs::read(&manifest_path).unwrap(), manifest);
+        assert_eq!(fs::read_to_string(root.join("history.marker")).unwrap(), "synthetic saved history");
+    }
+
+    #[test]
+    fn unreadable_custom_identity_preserves_pointer() {
+        let temp = TempDir::new();
+        let bootstrap = temp.path().join("bootstrap");
+        let root = temp.path().join("custom");
+        write_storage_identity(&root).unwrap();
+        let manifest_path = storage_manifest_path(&bootstrap);
+        write_storage_manifest(&manifest_path, &storage_manifest(root.clone())).unwrap();
+        let manifest = fs::read(&manifest_path).unwrap();
+        fs::write(storage_identity_path(&root), "not json").unwrap();
+        assert!(resolve_data_dir(bootstrap.clone()).is_err());
+        assert_eq!(fs::read(&manifest_path).unwrap(), manifest);
+        assert!(!bootstrap.join("db").exists());
+    }
+
+    #[test]
+    fn malformed_manifest_is_not_replaced() {
+        let temp = TempDir::new();
+        let bootstrap = temp.path().join("bootstrap");
+        fs::create_dir_all(&bootstrap).unwrap();
+        let manifest = storage_manifest_path(&bootstrap);
+        fs::write(&manifest, "temporarily unreadable manifest").unwrap();
+        assert!(resolve_data_dir(bootstrap).is_err());
+        assert_eq!(fs::read_to_string(manifest).unwrap(), "temporarily unreadable manifest");
     }
 
     #[test]
