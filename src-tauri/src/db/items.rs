@@ -1405,7 +1405,7 @@ Box	2"));
         use crate::db::models::ClipboardApp;
 
         let pool = memory_pool().await;
-        let stamp = |n| DateTime::from_timestamp(1_700_000_000 + n, 0).unwrap();
+        let stamp = |n: i64| DateTime::from_timestamp(1_700_000_000 + n, 0).unwrap();
         let group_id = "group's one";
         insert_group(&pool, &ClipboardGroup {
             id: group_id.into(),
