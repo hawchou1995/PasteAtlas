@@ -13,6 +13,10 @@ on:
         description: "Browser QA with previously verified exact guest OCR selection artifact"
         type: boolean
         default: false
+      image_selection_native:
+        description: "Actual installed app Chinese selection in disposable Windows guest"
+        type: boolean
+        default: false
       paddle_ui:
         description: "Verify actual Preferences install and uninstall using the pinned candidate installer"
         type: boolean
@@ -46,7 +50,7 @@ permissions:
   actions: read
 jobs:
   shared-core-contract:
-    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui }}
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui && !inputs.image_selection_native }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,7 +63,7 @@ jobs:
           path: crates/paste-core/Cargo.lock
           if-no-files-found: error
   windows:
-    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui }}
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui && !inputs.image_selection_native }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -306,6 +310,34 @@ jobs:
             integrations/ocr-paddle/paste3000-ocr-*.zip
           if-no-files-found: warn
 
+  image-selection-native:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.image_selection_native }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          run-id: 51750171965
+          github-token: ${{ github.token }}
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: Official-PaddleOCR-worker-guest
+          run-id: 51745000003
+          github-token: ${{ github.token }}
+          path: paddle-fixture
+      - shell: pwsh
+        run: |
+          powershell.exe -NoLogo -NoProfile -STA -NonInteractive -File scripts/test-native-image-selection.ps1 -InstallerDirectory installer -PackDirectory paddle-fixture
+          if ($LASTEXITCODE) { throw 'Native image selection guest regression failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Paste3000-native-image-selection-qa
+          path: image-selection-native-qa/
+          if-no-files-found: warn
   image-selection-browser-fixture:
     if: ${{ github.event_name == 'pull_request' || inputs.image_selection_ui }}
     runs-on: ubuntu-24.04

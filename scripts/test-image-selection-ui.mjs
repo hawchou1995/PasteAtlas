@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,9 +17,12 @@ const { chromium } = await import(
 const out = resolve("image-selection-qa");
 await mkdir(out, { recursive: true });
 const hostDir = process.env.PASTE3000_HOST_SELECTION_FIXTURE;
-const hostGeometry = hostDir ? JSON.parse(await readFile(resolve(hostDir, "host-selection.json"), "utf8")) : null;
+const hostReport = hostDir ? await readFile(resolve(hostDir, "host-selection.json")) : null;
+const hostGeometry = hostReport ? JSON.parse(hostReport.toString("utf8")) : null;
 const hostImage = hostDir ? await readFile(resolve(hostDir, "source.png")) : null;
 if (hostGeometry) {
+  assert.equal(createHash("sha256").update(hostReport).digest("hex"), "3cf8c70782d92827ed436b2e5c75dd8f2e8453b95eb0ffdaeb4d5de5d92d1172");
+  assert.equal(createHash("sha256").update(hostImage).digest("hex"), "fef548506b255e4db6eb4314d4f84fd022a0de767129b7248babed495c3f8724");
   assert.ok(["token", "mixed"].includes(hostGeometry.precision));
   assert.ok(hostGeometry.spans.length > 4);
   assert.ok(new Set(hostGeometry.spans.map(s => Math.round(s.width))).size > 1);
