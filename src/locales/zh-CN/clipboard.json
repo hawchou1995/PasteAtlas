@@ -124,7 +124,14 @@
     "running": "识别中…",
     "saveLayout": "保存版式 HTML",
     "title": "本地 OCR",
-    "warning": "内置 OCR 不会上传。手动本地服务仅在确认后接收选中图片，可能保留图片。行列为推断结果，不识别合并单元格，请核对原图。TSV 保护类似公式的单元格。"
+    "warning": "内置 OCR 不会上传。手动本地服务仅在确认后接收选中图片，可能保留图片。行列为推断结果，不识别合并单元格，请核对原图。TSV 保护类似公式的单元格。",
+    "engine": "OCR 引擎",
+    "regenerate": "重新识别",
+    "providers": {
+      "native": "Windows OCR",
+      "paddleX": "PaddleX",
+      "umiOcr": "Umi-OCR"
+    }
   },
   "quickActions": {
     "copy": "复制",

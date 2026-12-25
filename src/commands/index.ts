@@ -23,7 +23,7 @@ import type {
   ClipboardSubKind,
   UpdateNoteResult,
 } from "@/types/clipboard";
-import type { CategoryRule, Settings, SettingsPatch } from "@/types/settings";
+import type { CategoryRule, LocalOcrProvider, Settings, SettingsPatch } from "@/types/settings";
 import { getMessageApi, getModalApi } from "@/utils/feedback";
 import { log } from "@/utils/log";
 import { confirmClearClipboardItems } from "./confirmClearClipboardItems";
@@ -356,18 +356,18 @@ export const previewAiInput = async (id: string) => {
   );
 };
 
-export const saveOcrLayout = async (id: string) => {
+export const saveOcrLayout = async (id: string, provider?: LocalOcrProvider) => {
   return await call<boolean>(
     TAURI_COMMAND.SAVE_OCR_LAYOUT,
     "commands:labels.saveOcrLayout",
-    { id },
+    { id, provider },
   );
 };
-export const recognizeClipboardImage = async (id: string) => {
+export const recognizeClipboardImage = async (id: string, regenerate = false, provider?: LocalOcrProvider) => {
   return await call<string>(
     TAURI_COMMAND.RECOGNIZE_CLIPBOARD_IMAGE,
     "commands:labels.recognizeClipboardImage",
-    { id },
+    { id, regenerate, provider },
   );
 };
 export const runAiAction = async (

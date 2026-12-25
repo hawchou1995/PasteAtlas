@@ -7,6 +7,7 @@ import type {
 } from "@/commands";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import type { Language, Settings } from "@/types/settings";
+import { localOcrProviders } from "@/constants/ocrPlugins";
 import type {
   PreferenceSetting,
   PreferenceSettingChangeHandler,
@@ -106,6 +107,17 @@ const PreferenceSettingControl: FC<PreferenceSettingControlProps> = (props) => {
         />
       );
     case "select":
+      if (setting.id === "capture.ocrProvider") {
+        const enabledProviders = localOcrProviders(settings.clipboard.capture);
+        return (
+          <SelectControl
+            disabled={disabled || enabledProviders.length === 0}
+            onChange={onChange}
+            setting={{ ...setting, control: { ...setting.control, options: setting.control.options.filter((option) => enabledProviders.some((p) => p === option.value)) } }}
+            value={enabledProviders.some((provider) => provider === value) ? value : undefined}
+          />
+        );
+      }
       return (
         <SelectControl
           disabled={disabled}

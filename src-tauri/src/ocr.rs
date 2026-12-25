@@ -8,7 +8,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use crate::clipboard::{contains_secret, ImageStore};
 use crate::core::{AppError, Result};
-use crate::db::{items::{find_item_by_id, save_image_ocr_text}, models::ClipboardKind, DatabaseState};
+use crate::db::{items::{find_item_by_id, replace_image_ocr_text, save_image_ocr_text}, models::ClipboardKind, DatabaseState};
 use crate::settings::{OcrProvider, SettingsStore};
 
 const MAX_BYTES: usize = 12 * 1024 * 1024;
@@ -185,28 +185,29 @@ fn source_allowed(app: &AppHandle, source: Option<&str>) -> bool {
 
 /// Only called for newly inserted image records. Full queue drops requests instead of blocking capture.
 pub fn enqueue(app: &AppHandle, id: String) {
-    if !cfg!(target_os = "windows") || !enabled(app) { return; }
+    if !cfg!(target_os = "windows") || !enabled(app) ||
+        !app.state::<SettingsStore>().with_current(|s| Ok(s.clipboard.capture.ocr_plugins.enabled(OcrProvider::Native))).unwrap_or(false) { return; }
     let Ok(reservation) = Reservation::new() else { return; };
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         // Give capture/UI a head start. The bounded queue is single flight.
         tokio::time::sleep(Duration::from_millis(350)).await;
-        let _ = run(app, id, reservation, false, false).await;
+        let _ = run(app, id, reservation, false, false, false, None).await;
     });
 }
 
 /// Explicit retry/read from clipboard window only; never accepts paths or arbitrary commands.
-pub async fn recognize(app: AppHandle, id: String) -> Result<String> {
+pub async fn recognize(app: AppHandle, id: String, regenerate: bool, requested: Option<OcrProvider>) -> Result<String> {
     let reservation = Reservation::new()?;
     if let Some(item) = file_image::candidate(&app, &id).await? {
         let _reservation = reservation;
         return Ok(file_image::run(app, item).await?.0.text);
     }
-    Ok(run(app, id, reservation, false, true).await?.0.text)
+    Ok(run(app, id, reservation, false, true, regenerate, requested).await?.0.text)
 }
 
 /// Re-recognize only after the user requests geometry. Cached searchable text stays intact.
-pub(crate) async fn recognize_layout(app: AppHandle, id: String) -> Result<LayoutExport> {
+pub(crate) async fn recognize_layout(app: AppHandle, id: String, requested: Option<OcrProvider>) -> Result<LayoutExport> {
     let reservation = Reservation::new()?;
     if let Some(item) = file_image::candidate(&app, &id).await? {
         let _reservation = reservation;
@@ -214,7 +215,7 @@ pub(crate) async fn recognize_layout(app: AppHandle, id: String) -> Result<Layou
         let (document, digest) = file_image::run(app, item).await?;
         return Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: Some(digest) });
     }
-    let (document, content_hash) = run(app, id, reservation, true, true).await?;
+    let (document, content_hash) = run(app, id, reservation, true, true, false, requested).await?;
     Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: None })
 }
 
@@ -243,11 +244,16 @@ fn active_provider(configured: OcrProvider, manual: bool) -> OcrProvider {
     if manual { configured } else { OcrProvider::Native }
 }
 
-async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool, manual: bool) -> Result<(Recognition, String)> {
+async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool, manual: bool, regenerate: bool, requested: Option<OcrProvider>) -> Result<(Recognition, String)> {
     // Read only scalar settings; do not clone the full profile on every image.
     let (provider, port, language) = app.state::<SettingsStore>().with_current(|settings| {
         let capture = &settings.clipboard.capture;
-        Ok((active_provider(capture.ocr_provider, manual), capture.ocr_port, settings.appearance.language))
+        let provider = active_provider(requested.unwrap_or(capture.ocr_provider), manual);
+        if !capture.ocr_plugins.enabled(provider) {
+            return Err(AppError::Clipboard("OCR plugin is disabled or uninstalled".into()));
+        }
+        let port = if manual && requested.is_some_and(|p| p != capture.ocr_provider) { 0 } else { capture.ocr_port };
+        Ok((provider, port, settings.appearance.language))
     })?;
     if provider == OcrProvider::Native && !cfg!(target_os = "windows") {
         return Err(AppError::Clipboard("Built-in OCR is available on Windows only. Choose a local provider in Settings.".into()));
@@ -255,14 +261,14 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
     let _native_serial = if provider == OcrProvider::Native {
         Some(SERIAL.acquire().await.map_err(|_| AppError::Clipboard("OCR unavailable".into()))?)
     } else { None };
-    if !enabled(&app) { return Err(AppError::Clipboard("OCR disabled".into())); }
+    if !enabled(&app) || !app.state::<SettingsStore>().with_current(|s| Ok(s.clipboard.capture.ocr_plugins.enabled(provider)))? { return Err(AppError::Clipboard("OCR disabled".into())); }
     let pool = app.state::<DatabaseState>().pool().await;
     let item = find_item_by_id(&pool, &id).await?.filter(|i| i.kind == ClipboardKind::Image && !i.is_sensitive)
         .ok_or_else(|| AppError::Clipboard("OCR supports non-sensitive saved images only".into()))?;
     if !source_allowed(&app, item.source_app_id.as_deref()) {
         return Err(AppError::Clipboard("OCR excluded source".into()));
     }
-    if let Some(text) = item.search_text.as_ref() {
+    if let Some(text) = item.search_text.as_ref().filter(|_| !regenerate) {
         if !safe_text(text) {
             return Err(AppError::Clipboard("OCR stored result is possibly sensitive or invalid".into()));
         }
@@ -295,10 +301,12 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
         Some(SERIAL.acquire().await.map_err(|_| AppError::Clipboard("OCR unavailable".into()))?)
     } else { None };
     let still_selected = || {
-        if provider == OcrProvider::Native { return true; }
         app.state::<SettingsStore>().with_current(|settings| {
             let current = &settings.clipboard.capture;
-            Ok(current.image && current.image_ocr && current.ocr_provider == provider && current.ocr_port == port)
+            let selected = active_provider(requested.unwrap_or(current.ocr_provider), manual);
+            let selected_port = if manual && requested.is_some_and(|p| p != current.ocr_provider) { 0 } else { current.ocr_port };
+            Ok(current.image && current.image_ocr && current.ocr_plugins.enabled(provider)
+                && selected == provider && (provider == OcrProvider::Native || selected_port == port))
         }).unwrap_or(false)
     };
     if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
@@ -332,19 +340,25 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
             .ok_or_else(|| AppError::Clipboard("OCR image no longer eligible".into()))?
             .search_text.is_some()
     };
-    if already_indexed {
+    if already_indexed && !regenerate {
         // Geometry and manual providers may re-recognize, but never overwrite a cached text index.
         return Ok((document, item.content_hash));
     }
     let text = &document.text;
     // Do not rewrite history timestamps. Predicate prevents updating a deleted/changed/sensitive row.
-    if !save_image_ocr_text(&pool, &id, &item.content_hash, text).await? {
+    let previous = item.search_text.as_deref();
+    let updated = if regenerate {
+        replace_image_ocr_text(&pool, &id, &item.content_hash, previous, Some(text)).await?
+    } else {
+        save_image_ocr_text(&pool, &id, &item.content_hash, text).await?
+    };
+    if !updated {
         return Err(AppError::Clipboard("Image no longer eligible".into()));
     }
     // If disabled while SQL was in flight, remove only this job's result (never earlier history).
     if !source_allowed(&app, item.source_app_id.as_deref()) || !still_selected() {
-        let _ = sqlx::query("UPDATE clipboard_items SET search_text = NULL WHERE id = ? AND content_hash = ? AND search_text = ?")
-            .bind(&id).bind(&item.content_hash).bind(text).execute(&pool).await;
+        let previous = if regenerate { previous } else { None };
+        let _ = replace_image_ocr_text(&pool, &id, &item.content_hash, Some(text), previous).await;
         return Err(AppError::Clipboard("OCR disabled".into()));
     }
     let _ = app.emit("clipboard://ocr-indexed", serde_json::json!({"id": id}));

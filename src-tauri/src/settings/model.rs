@@ -178,6 +178,7 @@ pub struct Capture {
     pub image_ocr: bool,
     /// Optional manual-only local OCR provider; background recognition remains native.
     pub ocr_provider: OcrProvider,
+    pub ocr_plugins: OcrPlugins,
     /// 0 selects the documented provider default; otherwise an explicit loopback port.
     pub ocr_port: u16,
     /// 文本最大收录大小，单位 MB。0 = 不限制。
@@ -198,6 +199,7 @@ impl Default for Capture {
             files: true,
             image_ocr: true,
             ocr_provider: OcrProvider::Native,
+            ocr_plugins: OcrPlugins::default(),
             ocr_port: 0,
             max_text_mb: 4,
             max_image_mb: 100,
@@ -213,6 +215,49 @@ pub enum OcrProvider {
     Native,
     PaddleX,
     UmiOcr,
+}
+
+/// Official built-in adapter registration; removed adapters cannot be invoked.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OcrPluginState {
+    #[default]
+    Enabled,
+    Disabled,
+    Removed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OcrPlugins {
+    pub native: OcrPluginState,
+    pub paddle_x: OcrPluginState,
+    pub umi_ocr: OcrPluginState,
+    pub paddle_v6: OcrPluginState,
+    pub baidu: OcrPluginState,
+    pub tencent: OcrPluginState,
+    pub alibaba: OcrPluginState,
+    pub google: OcrPluginState,
+    pub azure: OcrPluginState,
+}
+
+impl Default for OcrPlugins {
+    fn default() -> Self {
+        use OcrPluginState::{Enabled, Removed};
+        Self { native: Enabled, paddle_x: Enabled, umi_ocr: Enabled, paddle_v6: Removed,
+            baidu: Removed, tencent: Removed, alibaba: Removed, google: Removed, azure: Removed }
+    }
+}
+
+impl OcrPlugins {
+    pub fn enabled(&self, provider: OcrProvider) -> bool {
+        let state = match provider {
+            OcrProvider::Native => self.native,
+            OcrProvider::PaddleX => self.paddle_x,
+            OcrProvider::UmiOcr => self.umi_ocr,
+        };
+        state == OcrPluginState::Enabled
+    }
 }
 
 impl Capture {
@@ -682,5 +727,21 @@ mod pasteatlas_privacy_tests {
         let defaults = super::Sensitive::default();
         assert!(!defaults.collect_secrets);
         assert!(defaults.redact_secrets);
+    }
+}
+
+#[cfg(test)]
+mod ocr_plugin_tests {
+    use super::*;
+    #[test]
+    fn old_settings_preserve_local_adapters_and_cloud_is_opt_in() {
+        let capture: Capture = serde_json::from_str("{}").unwrap();
+        assert!(capture.ocr_plugins.enabled(OcrProvider::Native));
+        assert!(capture.ocr_plugins.enabled(OcrProvider::PaddleX));
+        assert_eq!(capture.ocr_plugins.baidu, OcrPluginState::Removed);
+        let capture: Capture = serde_json::from_str(r#"{"ocrPlugins":{"native":"removed","paddleX":"disabled"}}"#).unwrap();
+        assert!(!capture.ocr_plugins.enabled(OcrProvider::Native));
+        assert!(!capture.ocr_plugins.enabled(OcrProvider::PaddleX));
+        assert!(capture.ocr_plugins.enabled(OcrProvider::UmiOcr));
     }
 }

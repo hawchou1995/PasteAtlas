@@ -30,6 +30,7 @@ fn path_for(item: &ClipboardItem) -> Result<PathBuf> {
 fn allowed(app: &AppHandle, item: &ClipboardItem) -> bool {
     app.try_state::<SettingsStore>().is_some_and(|store| store.with_current(|s| {
         Ok(s.clipboard.capture.files && s.clipboard.capture.image_ocr
+            && s.clipboard.capture.ocr_plugins.enabled(crate::settings::OcrProvider::Native)
             && !item.source_app_id.as_ref().is_some_and(|source| s.clipboard.filters.excluded_app_ids.contains(source)))
     }).unwrap_or(false))
 }

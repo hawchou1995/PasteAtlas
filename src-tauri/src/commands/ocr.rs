@@ -12,25 +12,25 @@ fn begin_manual_ocr() -> Result<(tokio::sync::MutexGuard<'static, ()>, crate::wi
 
 
 #[tauri::command]
-pub async fn recognize_clipboard_image(app: AppHandle, window: WebviewWindow, id: String) -> Result<String> {
+pub async fn recognize_clipboard_image(app: AppHandle, window: WebviewWindow, id: String, regenerate: Option<bool>, provider: Option<crate::settings::OcrProvider>) -> Result<String> {
     if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
         return Err(AppError::Clipboard("Clipboard window required".into()));
     }
     let _manual = begin_manual_ocr()?;
-    crate::ocr::recognize(app, id).await
+    crate::ocr::recognize(app, id, regenerate.unwrap_or(false), provider).await
 }
 
 /// Save the selected image's local OCR text geometry to a self-contained HTML file.
 /// The destination must be chosen through the native dialog; never accept a caller path.
 #[tauri::command]
-pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool> {
+pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String, provider: Option<crate::settings::OcrProvider>) -> Result<bool> {
     use std::io::Write;
     use tauri_plugin_dialog::DialogExt;
     if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
         return Err(AppError::Clipboard("Clipboard window required".into()));
     }
     let _manual = begin_manual_ocr()?;
-    let layout = crate::ocr::recognize_layout(app.clone(), id.clone()).await?;
+    let layout = crate::ocr::recognize_layout(app.clone(), id.clone(), provider).await?;
     let Some(target) = app.dialog().file()
         .add_filter("HTML", &["html"])
         .set_file_name("ocr-layout.html")

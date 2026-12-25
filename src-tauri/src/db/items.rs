@@ -196,6 +196,14 @@ pub(crate) async fn save_image_ocr_text(pool: &SqlitePool, id: &str, hash: &str,
         .context("failed to save image OCR index")?;
     Ok(updated.rows_affected() == 1)
 }
+
+/// Explicit successful retry updates only the expected previous OCR value.
+pub(crate) async fn replace_image_ocr_text(pool: &SqlitePool, id: &str, hash: &str, expected: Option<&str>, replacement: Option<&str>) -> Result<bool> {
+    let updated = sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE id = ? AND kind = 'image' AND content_hash = ? AND is_sensitive = 0 AND search_text IS ?")
+        .bind(replacement).bind(id).bind(hash).bind(expected).execute(pool).await
+        .context("failed to replace image OCR index")?;
+    Ok(updated.rows_affected() == 1)
+}
 /// 仅返回项的轻量查询：生产路径走 [`query_items_page`]（顺带返回 total），
 /// 本函数留给单元测试做断言。
 #[cfg(test)]
@@ -1053,6 +1061,14 @@ Box	2").await.unwrap());
 Box	2"));
         assert_eq!(saved.updated_at, image.updated_at);
 
+        assert!(!replace_image_ocr_text(&pool, &image.id, &image.content_hash, Some("wrong"), Some("Retry")).await.unwrap());
+        assert!(replace_image_ocr_text(&pool, &image.id, &image.content_hash, saved.search_text.as_deref(), Some("Retry result")).await.unwrap());
+        let refreshed = find_item_by_id(&pool, &image.id).await.unwrap().unwrap();
+        assert_eq!(refreshed.search_text.as_deref(), Some("Retry result"));
+        assert_eq!(refreshed.updated_at, image.updated_at);
+        let matches = query_items(&pool, &ClipboardItemQuery { keyword: Some("Retry".into()), ..Default::default() }).await.unwrap();
+        assert_eq!(ids(&matches), ["ocr-fixture"]);
+        assert!(replace_image_ocr_text(&pool, &image.id, &image.content_hash, Some("Retry result"), saved.search_text.as_deref()).await.unwrap());
         let mut sensitive = sample_item("sensitive-image");
         sensitive.kind = ClipboardKind::Image;
         sensitive.is_sensitive = true;

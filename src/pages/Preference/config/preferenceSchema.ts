@@ -5,7 +5,8 @@ import {
   WINDOW_OPEN_CATEGORY_OPTIONS,
   WINDOW_OPEN_RANGE_OPTIONS,
 } from "@/constants/windowOpenSelection";
-import type { Settings } from "@/types/settings";
+import type { OcrPluginId, Settings } from "@/types/settings";
+import { pluginState } from "@/constants/ocrPlugins";
 import { isMac, isWin } from "@/utils/is";
 import type { PreferenceSetting, PreferenceTab } from "../types/preferences";
 
@@ -28,6 +29,15 @@ const CLIPBOARD_SORT_OPTIONS = [
   { value: "updatedAtDesc" },
   { value: "useCountDesc" },
 ];
+const officialOcrPlugin = (plugin: OcrPluginId, available = true): PreferenceSetting => ({
+  id: `ocrPlugins.${plugin}`,
+  keywords: ["ocr", "plugin", "official", plugin],
+  control: { type: "select", options: [{ value: "enabled" }, { value: "disabled" }, { value: "removed" }] },
+  path: ["clipboard", "capture", "ocrPlugins", plugin],
+  value: (settings) => pluginState(settings.clipboard.capture, plugin),
+  disabled: !available,
+  ...(available ? {} : { status: "comingSoon" as const }),
+});
 export const preferenceTabs: PreferenceTab[] = [
   {
     icon: "i-lucide:clipboard-plus",
@@ -810,6 +820,31 @@ export const preferenceTabs: PreferenceTab[] = [
                 },
               ]
             : []),
+        ],
+      },
+    ],
+  },
+  {
+    icon: "i-lucide:puzzle",
+    id: "plugins",
+    sections: [
+      {
+        id: "officialLocalOcr",
+        settings: [
+          officialOcrPlugin("native", isWin),
+          officialOcrPlugin("paddleX"),
+          officialOcrPlugin("umiOcr"),
+          officialOcrPlugin("paddleV6", false),
+        ],
+      },
+      {
+        id: "officialCloudOcr",
+        settings: [
+          officialOcrPlugin("baidu", false),
+          officialOcrPlugin("tencent", false),
+          officialOcrPlugin("alibaba", false),
+          officialOcrPlugin("google", false),
+          officialOcrPlugin("azure", false),
         ],
       },
     ],

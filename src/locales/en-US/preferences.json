@@ -149,6 +149,12 @@
       },
       "window": {
         "title": "Clipboard Window"
+      },
+      "officialLocalOcr": {
+        "title": "Official local OCR"
+      },
+      "officialCloudOcr": {
+        "title": "Official cloud OCR"
       }
     },
     "settings": {
@@ -699,6 +705,89 @@
           },
           "title": "Select Range on Open"
         }
+      },
+      "ocrPlugins": {
+        "native": {
+          "title": "Windows OCR · Official built-in",
+          "description": "System offline recognition; uninstall deregisters the app adapter, not Windows components.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "paddleX": {
+          "title": "PaddleX · Official adapter",
+          "description": "Connect your own local PaddleOCR service; uninstall does not remove external software.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "umiOcr": {
+          "title": "Umi-OCR · Official adapter",
+          "description": "Connect your own local Umi-OCR service; uninstall does not remove external software.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "paddleV6": {
+          "title": "PP-OCRv6 · Official local model",
+          "description": "Separate SIMD OCR engine; model pack is pending build verification.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "baidu": {
+          "title": "Baidu Cloud OCR · Official adapter",
+          "description": "Selected image is uploaded only after manual confirmation; no automatic cloud recognition.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "tencent": {
+          "title": "Tencent Cloud OCR · Official adapter",
+          "description": "Selected image is uploaded only after manual confirmation; no automatic cloud recognition.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "alibaba": {
+          "title": "Alibaba Cloud OCR · Official adapter",
+          "description": "Selected image is uploaded only after manual confirmation; no automatic cloud recognition.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "google": {
+          "title": "Google Cloud Vision · Official adapter",
+          "description": "Selected image is uploaded only after manual confirmation; no automatic cloud recognition.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        },
+        "azure": {
+          "title": "Azure Document Intelligence · Official adapter",
+          "description": "Selected image is uploaded only after manual confirmation; no automatic cloud recognition.",
+          "options": {
+            "enabled": "Installed · Enabled",
+            "disabled": "Installed · Disabled",
+            "removed": "Uninstalled (reinstallable)"
+          }
+        }
       }
     },
     "tabs": {
@@ -728,6 +817,9 @@
       },
       "workflow": {
         "title": "Interface"
+      },
+      "plugins": {
+        "title": "Plugins"
       }
     }
   },

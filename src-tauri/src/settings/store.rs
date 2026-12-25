@@ -152,6 +152,7 @@ impl SettingsStore {
         // a successful disable while old approved data remains reachable.
         if guard.settings.clipboard.capture.image != next.clipboard.capture.image
             || guard.settings.clipboard.capture.image_ocr != next.clipboard.capture.image_ocr
+            || guard.settings.clipboard.capture.ocr_plugins != next.clipboard.capture.ocr_plugins
             || guard.settings.clipboard.filters != next.clipboard.filters
         {
             self.revoke_mcp()?;

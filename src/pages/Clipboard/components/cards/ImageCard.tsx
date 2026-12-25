@@ -1,4 +1,4 @@
-import { Button, Input, Modal } from "antd";
+import { Button, Input, Modal, Select } from "antd";
 import type { CSSProperties, FC } from "react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +12,8 @@ import AssetImage from "@/components/AssetImage";
 import { settingsState } from "@/stores/settings";
 import type { ClipboardItem } from "@/types/clipboard";
 import { getMessageApi } from "@/utils/feedback";
-import { isMac } from "@/utils/is";
+import { localOcrProviders } from "@/constants/ocrPlugins";
+import type { LocalOcrProvider } from "@/types/settings";
 import { ocrMarkdown, ocrTsv } from "./ocrExport";
 
 const ImageCard: FC<ClipboardItem> = (props) => {
@@ -24,7 +25,8 @@ const ImageCard: FC<ClipboardItem> = (props) => {
   const style: CSSProperties = {
     maxHeight: clipboard.display.imageMaxHeight,
   };
-  const customOcr = clipboard.capture.ocrProvider !== "native";
+  const [preferred, setPreferred] = useState<LocalOcrProvider>();
+  const [resultProvider, setResultProvider] = useState<LocalOcrProvider>();
   const fileImage = props.kind === "files";
   const [file] = props.fileEntries ?? [];
   const supportedFile =
@@ -32,17 +34,27 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     file?.exists &&
     !file.isDir &&
     /\.(png|apng|jpe?g|bmp|tiff?)$/i.test(file.path);
+  const providers = localOcrProviders(clipboard.capture).filter(
+    (provider) => !fileImage || provider === "native",
+  );
+  const provider = preferred && providers.includes(preferred)
+    ? preferred
+    : providers.includes(clipboard.capture.ocrProvider)
+      ? clipboard.capture.ocrProvider
+      : providers[0];
   const enabled =
     (fileImage ? clipboard.capture.files : clipboard.capture.image) &&
     clipboard.capture.imageOcr &&
-    (fileImage ? !isMac && supportedFile : !isMac || customOcr) &&
+    (!fileImage || supportedFile) && providers.length > 0 &&
     !isSensitive;
 
-  const handleRecognize = async () => {
+  const handleRecognize = async (regenerate = false) => {
     if (busy || !enabled) return;
     setBusy(true);
     try {
-      setResult(await recognizeClipboardImage(id));
+      const next = await recognizeClipboardImage(id, regenerate, provider);
+      setResult(next);
+      setResultProvider(provider);
     } catch {
       // Command wrapper reports unavailable engine / busy / limits.
     } finally {
@@ -61,7 +73,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     if (busy || !enabled) return;
     setBusy(true);
     try {
-      if (await saveOcrLayout(id))
+      if (await saveOcrLayout(id, resultProvider))
         getMessageApi().success(t("ocr.layoutSaved"));
     } catch {
       // Native command reports recognition and export errors.
@@ -110,6 +122,19 @@ const ImageCard: FC<ClipboardItem> = (props) => {
             role="presentation"
           >
             <p className="text-ant-secondary text-xs">{t(fileImage ? "ocr.fileWarning" : "ocr.warning")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select<LocalOcrProvider>
+                className="min-w-36"
+                disabled={busy}
+                value={provider}
+                options={providers.map((value) => ({ value, label: t(`ocr.providers.${value}`) }))}
+                onChange={setPreferred}
+                aria-label={t("ocr.engine")}
+              />
+              <Button loading={busy} disabled={!provider} onClick={() => void handleRecognize(true)}>
+                {t("ocr.regenerate")}
+              </Button>
+            </div>
             <Input.TextArea
               aria-label={t("ocr.title")}
               autoSize={{ maxRows: 12, minRows: 4 }}

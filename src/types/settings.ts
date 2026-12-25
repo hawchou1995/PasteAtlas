@@ -115,6 +115,19 @@ export interface Display {
   fileMaxCount: number;
 }
 
+export type LocalOcrProvider = "native" | "paddleX" | "umiOcr";
+export type OcrPluginId =
+  | LocalOcrProvider
+  | "paddleV6"
+  | "baidu"
+  | "tencent"
+  | "alibaba"
+  | "google"
+  | "azure";
+export type OcrPluginState = "enabled" | "disabled" | "removed";
+export type OcrPlugins = Record<OcrPluginId, OcrPluginState>;
+
+
 export interface Capture {
   text: boolean;
   html: boolean;
@@ -123,7 +136,8 @@ export interface Capture {
   files: boolean;
   maxTextMb: number;
   imageOcr: boolean;
-  ocrProvider: "native" | "paddleX" | "umiOcr";
+  ocrProvider: LocalOcrProvider;
+  ocrPlugins: OcrPlugins;
   ocrPort: number;
   maxImageMb: number;
   order: CaptureKind[];

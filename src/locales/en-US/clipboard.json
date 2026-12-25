@@ -124,7 +124,14 @@
     "running": "Recognizing…",
     "saveLayout": "Save layout HTML",
     "title": "Local OCR",
-    "warning": "Built-in OCR never uploads. Manual local services receive only the selected image after confirmation and may retain it. Rows and columns are inferred; no merged-cell detection. Compare with the source. TSV protects formula-like cells."
+    "warning": "Built-in OCR never uploads. Manual local services receive only the selected image after confirmation and may retain it. Rows and columns are inferred; no merged-cell detection. Compare with the source. TSV protects formula-like cells.",
+    "engine": "OCR engine",
+    "regenerate": "Recognize again",
+    "providers": {
+      "native": "Windows OCR",
+      "paddleX": "PaddleX",
+      "umiOcr": "Umi-OCR"
+    }
   },
   "quickActions": {
     "copy": "Copy",

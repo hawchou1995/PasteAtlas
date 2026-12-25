@@ -20,6 +20,10 @@ export const PREFERENCE_TAB_META: Record<PreferenceTabId, PreferenceTabMeta> = {
     activeClass: "bg-ant-fill-secondary text-ant-text",
     icon: "i-lucide:database",
   },
+  plugins: {
+    activeClass: "bg-ant-fill-secondary text-ant-text",
+    icon: "i-lucide:puzzle",
+  },
   mcp: {
     activeClass: "bg-ant-fill-secondary text-ant-text",
     icon: "i-lucide:plug",

@@ -88,7 +88,7 @@ const SETTING_ICON_MAP: Record<string, string> = {
  * 根据设置 id 选择图标与色调，保持 schema 只描述信息架构。
  */
 export function resolveSettingVisual(id: string): SettingVisual {
-  return settingVisual(SETTING_ICON_MAP[id] ?? "i-lucide:circle");
+  return settingVisual(id.startsWith("ocrPlugins.") ? "i-lucide:scan-text" : SETTING_ICON_MAP[id] ?? "i-lucide:circle");
 }
 
 /**
