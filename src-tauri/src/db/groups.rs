@@ -154,6 +154,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn group_read_baseline_preserves_projection_order_and_next_sort_order() {
+        let pool = memory_pool().await;
+        assert!(list_groups(&pool).await.unwrap().is_empty());
+        assert_eq!(next_group_sort_order(&pool).await.unwrap(), 0);
+
+        let mut first = sample_group("first", -4);
+        first.name = "synthetic's hidden group".to_owned();
+        first.icon = "i-lets-icons:star".to_owned();
+        first.is_hidden = true;
+        first.created_at = DateTime::from_timestamp(1_700_000_001, 0).unwrap();
+        first.updated_at = DateTime::from_timestamp(1_700_000_003, 0).unwrap();
+        let mut second = sample_group("second", -4);
+        second.created_at = DateTime::from_timestamp(1_700_000_002, 0).unwrap();
+        let third = sample_group("third", -2);
+
+        insert_group(&pool, &second).await.unwrap();
+        assert_eq!(next_group_sort_order(&pool).await.unwrap(), -3);
+        insert_group(&pool, &third).await.unwrap();
+        insert_group(&pool, &first).await.unwrap();
+        let groups = list_groups(&pool).await.unwrap();
+        assert_eq!(ids(&groups), ["first", "second", "third"]);
+        for (actual, expected) in groups.iter().zip([&first, &second, &third]) {
+            assert_eq!(actual.id, expected.id);
+            assert_eq!(actual.name, expected.name);
+            assert_eq!(actual.icon, expected.icon);
+            assert_eq!(actual.is_hidden, expected.is_hidden);
+            assert_eq!(actual.sort_order, expected.sort_order);
+            assert_eq!(actual.created_at, expected.created_at);
+            assert_eq!(actual.updated_at, expected.updated_at);
+        }
+        assert_eq!(next_group_sort_order(&pool).await.unwrap(), -1);
+    }
+
+    #[tokio::test]
+    async fn group_read_baseline_preserves_closed_pool_error_context() {
+        let pool = memory_pool().await;
+        pool.close().await;
+        for (error, context) in [
+            (list_groups(&pool).await.unwrap_err(), "failed to list clipboard groups"),
+            (next_group_sort_order(&pool).await.unwrap_err(), "failed to read max clipboard group sort order"),
+        ] {
+            assert_eq!(error.to_string(), context);
+            match error {
+                crate::core::AppError::Other(error) => {
+                    assert!(matches!(error.downcast_ref::<sqlx::Error>(), Some(sqlx::Error::PoolClosed)));
+                }
+                _ => panic!("expected SQLx pool error with host context"),
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn update_group_updates_metadata() {
         let pool = memory_pool().await;
         insert_group(&pool, &sample_group("g", 0)).await.unwrap();
