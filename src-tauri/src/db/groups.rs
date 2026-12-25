@@ -4,27 +4,34 @@ use sqlx::SqlitePool;
 use crate::core::Result;
 use crate::db::models::ClipboardGroup;
 
-const LIST_GROUPS_SQL: &str =
-    "SELECT id, name, icon, is_hidden, sort_order, created_at, updated_at FROM clipboard_groups \
-     ORDER BY sort_order ASC, created_at ASC";
+use paste3000_core::group_read::{fetch_groups, max_group_sort_order};
 
 /// 列出全部分组，按 `sort_order` 升序（同序时按 `created_at` 兜底，保证顺序稳定）。
 pub async fn list_groups(pool: &SqlitePool) -> Result<Vec<ClipboardGroup>> {
-    let groups = sqlx::query_as::<_, ClipboardGroup>(LIST_GROUPS_SQL)
-        .fetch_all(pool)
+    let groups = fetch_groups::<chrono::DateTime<chrono::Utc>>(pool)
         .await
         .context("failed to list clipboard groups")?;
-    Ok(groups)
+    Ok(groups
+        .into_iter()
+        .map(|row| ClipboardGroup {
+            id: row.id,
+            name: row.name,
+            icon: row.icon,
+            is_hidden: row.is_hidden,
+            sort_order: row.sort_order,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        })
+        .collect())
 }
 
 /// 读取下一条自定义分组的排序值。
 pub async fn next_group_sort_order(pool: &SqlitePool) -> Result<i64> {
-    let row: (Option<i64>,) = sqlx::query_as("SELECT MAX(sort_order) FROM clipboard_groups")
-        .fetch_one(pool)
+    let max = max_group_sort_order(pool)
         .await
         .context("failed to read max clipboard group sort order")?;
 
-    Ok(row.0.unwrap_or(-1) + 1)
+    Ok(max.unwrap_or(-1) + 1)
 }
 
 /// 新建分组。

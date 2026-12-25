@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.16] - Candidate
+
+- Share the existing SQLite group list and max-sort-order read execution on the caller-owned pool, retaining SQL, projection, timestamp codec, order, error contexts and all write paths.
+
 ## [0.6.0-alpha.15] - Candidate
 
 - Share the four existing SQLite favorite, pin and group-assignment metadata writes on the caller-owned pool without changing SQL, return values, missing-row semantics, foreign key errors, timestamps or host authorization.
