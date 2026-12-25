@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      storage_recovery:
+        description: "Test actual 0.5.2 -> candidate custom storage outage/recovery and rollback with synthetic history"
+        type: boolean
+        default: false
       image_selection_ui:
         description: "Browser fixture for image selection with mocked IPC in hosted guest"
         type: boolean
@@ -168,6 +172,34 @@ jobs:
           path: installer
       - shell: pwsh
         run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer
+
+  storage-recovery-guest:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.storage_recovery }}
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact verified 0.5.2 baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          run-id: 51732336669
+          github-token: ${{ github.token }}
+          path: storage-baseline
+      - name: Download candidate from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          path: storage-candidate
+      - shell: pwsh
+        run: ./scripts/test-storage-recovery-guest.ps1 -BaselineDirectory storage-baseline -CandidateDirectory storage-candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Paste3000-storage-recovery-report
+          path: storage-recovery-report/
+          if-no-files-found: warn
 
   paddle-preference-ui:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.paddle_ui }}
