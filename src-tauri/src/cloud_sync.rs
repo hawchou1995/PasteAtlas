@@ -224,7 +224,7 @@ pub(crate) async fn append_snapshot(
     pool: &sqlx::SqlitePool, texts: &[String], group_id: Option<&str>, expected_group: Option<&str>,
 ) -> Result<usize> {
     validate_items(texts)?;
-    let mut tx = pool.begin().await.map_err(|_| invalid())?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.map_err(|_| invalid())?;
     if let Some(id) = group_id {
         let name = sqlx::query_scalar::<_, String>("SELECT name FROM clipboard_groups WHERE id = ? AND is_hidden = 0")
             .bind(id).fetch_optional(&mut *tx).await.map_err(|_| invalid())?;
