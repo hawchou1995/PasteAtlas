@@ -212,14 +212,22 @@ fn safe_source(id: &str, name: &str, excluded: &[String]) -> bool {
         .iter().any(|word| combined.contains(*word))
 }
 
-const SAFE_CANDIDATES: &str = "SELECT c.id, c.group_id, CASE WHEN c.kind = 'text' THEN c.content ELSE c.search_text END AS text,
+// SQLx 0.9 only accepts audited static strings; keep the shared predicates
+// identical across preview, grant revalidation and transactional moves.
+macro_rules! safe_candidates {
+    ($suffix:literal) => {
+        concat!("SELECT c.id, c.group_id, CASE WHEN c.kind = 'text' THEN c.content ELSE c.search_text END AS text,
     c.kind, c.content_hash, a.id AS source_id, a.name AS source_name
     FROM clipboard_items c
     INNER JOIN clipboard_groups g ON g.id = c.group_id AND g.is_hidden = 0
     INNER JOIN clipboard_apps a ON a.id = c.source_app_id
     WHERE c.is_sensitive = 0 AND ((c.kind = 'text' AND c.sub_kind IS NULL
         AND length(CAST(c.content AS BLOB)) BETWEEN 1 AND 512)
-        OR (? AND c.kind = 'image' AND length(CAST(c.search_text AS BLOB)) BETWEEN 1 AND 512))";
+        OR (? AND c.kind = 'image' AND length(CAST(c.search_text AS BLOB)) BETWEEN 1 AND 512))", $suffix)
+    };
+}
+const SAFE_BY_ID: &str = safe_candidates!(" AND c.id = ?");
+const SAFE_BY_GROUP: &str = safe_candidates!(" AND c.group_id = ? ORDER BY c.updated_at DESC LIMIT 20");
 
 fn ocr_enabled(settings: &crate::settings::Settings) -> bool {
     settings.clipboard.capture.image && settings.clipboard.capture.image_ocr
@@ -230,8 +238,7 @@ fn excluded_sources(app: &AppHandle) -> Vec<String> {
 }
 
 async fn selected_item(pool: &SqlitePool, id: &str, excluded: &[String], allow_ocr: bool) -> Result<ReviewedItem> {
-    let sql = format!("{SAFE_CANDIDATES} AND c.id = ?");
-    sqlx::query_as::<_, Candidate>(&sql).bind(allow_ocr).bind(id).fetch_optional(pool).await
+    sqlx::query_as::<_, Candidate>(SAFE_BY_ID).bind(allow_ocr).bind(id).fetch_optional(pool).await
         .map_err(|_| denied())?.and_then(|row| row.review(excluded, allow_ocr)).ok_or_else(denied)
 }
 
@@ -243,11 +250,10 @@ pub async fn mcp_preview_items(
 ) -> Result<Vec<ReviewedItem>> {
     require_preference(&window)?;
     if !uuid(&group_id) { return Err(denied()); }
-    let sql = format!("{SAFE_CANDIDATES} AND c.group_id = ? ORDER BY c.updated_at DESC LIMIT 20");
     let settings = app.state::<SettingsStore>().snapshot();
     let allow_ocr = ocr_enabled(&settings);
     let excluded = &settings.clipboard.filters.excluded_app_ids;
-    let rows = sqlx::query_as::<_, Candidate>(&sql).bind(allow_ocr).bind(group_id).fetch_all(&db.pool().await).await
+    let rows = sqlx::query_as::<_, Candidate>(SAFE_BY_GROUP).bind(allow_ocr).bind(group_id).fetch_all(&db.pool().await).await
         .map_err(|_| denied())?;
     // If settings changed while the query was running, fail closed rather than display old candidates.
     let current = app.state::<SettingsStore>().snapshot();
@@ -486,7 +492,6 @@ async fn apply_shared_moves(
     if actual_target.as_deref() != expected_name(target) || actual_target.is_none() {
         return Err(denied());
     }
-    let query = format!("{SAFE_CANDIDATES} AND c.id = ?");
     for id in ids {
         let expected = s.items.iter().find(|item| &item.id == id).ok_or_else(denied)?;
         let source = sqlx::query_scalar::<_, String>(
@@ -495,7 +500,7 @@ async fn apply_shared_moves(
         if source.as_deref() != expected_name(&expected.group_id) || source.is_none() {
             return Err(denied());
         }
-        let candidate = sqlx::query_as::<_, Candidate>(&query).bind(false).bind(id).fetch_optional(&mut *tx).await
+        let candidate = sqlx::query_as::<_, Candidate>(SAFE_BY_ID).bind(false).bind(id).fetch_optional(&mut *tx).await
             .map_err(|_| denied())?.ok_or_else(denied)?;
         let source_id = candidate.source_id.clone();
         if candidate.review(excluded, false).as_ref().map(|reviewed| &reviewed.item) != Some(expected) {
@@ -651,6 +656,12 @@ mod tests {
             .bind(&id).bind(&g.id).execute(&pool).await.unwrap();
         assert!(selected_item(&pool, &id, &[], false).await.is_err());
         assert!(selected_item(&pool, &id, &["test.editor".into()], true).await.is_err());
+        let disabled_group = sqlx::query_as::<_, Candidate>(SAFE_BY_GROUP)
+            .bind(false).bind(&g.id).fetch_all(&pool).await.unwrap();
+        assert!(disabled_group.is_empty());
+        let enabled_group = sqlx::query_as::<_, Candidate>(SAFE_BY_GROUP)
+            .bind(true).bind(&g.id).fetch_all(&pool).await.unwrap();
+        assert_eq!(enabled_group.len(), 1);
         let reviewed = selected_item(&pool, &id, &[], true).await.unwrap();
         assert_eq!(reviewed.item.kind, SharedKind::ImageOcr);
         assert_eq!(reviewed.item.text, "Synthetic part note");
