@@ -4,10 +4,17 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      guest_benchmark:
+        description: "Compare two verified Windows candidates in a disposable guest"
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
   windows:
+    if: ${{ !inputs.guest_benchmark }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -64,3 +71,35 @@ jobs:
           path: installer
       - shell: pwsh
         run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer
+
+  native-guest-benchmark:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.guest_benchmark }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          path: baseline
+          run-id: 51715393775
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          path: candidate
+          run-id: 51716000157
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: ./scripts/benchmark-native-guest.ps1 -BaselineDir baseline -CandidateDir candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Native-guest-benchmark
+          path: benchmark.json
+          if-no-files-found: warn
