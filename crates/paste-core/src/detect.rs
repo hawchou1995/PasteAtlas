@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::db::models::ClipboardSubKind;
+use crate::ClipboardSubKind;
 
 /// URL：要求带协议头（http/https/ftp/file）或 `www.` 开头的单行串。
 /// 规则保持收紧，避免把任意带点的词误判为链接。
@@ -75,7 +75,7 @@ pub fn retain_html(html: Option<String>, plain: &str, capture_text: bool) -> Opt
     html.filter(|html| !capture_text || !redundant_html(html, plain))
 }
 
-pub(crate) fn redundant_html(html: &str, plain: &str) -> bool {
+pub fn redundant_html(html: &str, plain: &str) -> bool {
     let mut fragment = html.trim();
     // Strip bounded, matching outer wrappers without scanning/copying the full text per layer.
     for _ in 0..16 {

@@ -1,14 +1,14 @@
 mod app_store;
 mod apps_registry;
 mod cleanup;
-mod detect;
+use paste3000_core::detect;
 mod file_icon_store;
 mod guard;
 mod icon;
 mod ingest;
 mod payload;
 mod read;
-mod secrets;
+use paste3000_core::secrets;
 mod sound;
 mod source;
 mod storage;

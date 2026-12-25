@@ -29,6 +29,19 @@ permissions:
   contents: read
   actions: read
 jobs:
+  shared-core-contract:
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - run: cargo +1.96.0 test --manifest-path crates/paste-core/Cargo.toml --no-default-features
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paste3000-core-lock
+          path: crates/paste-core/Cargo.lock
+          if-no-files-found: error
   windows:
     if: ${{ !inputs.paddle_worker && !inputs.paddle_ui }}
     runs-on: windows-latest
@@ -54,6 +67,7 @@ jobs:
       - run: pnpm build
       - run: pnpm test:routes
       - run: rustup toolchain install 1.96.0 --profile minimal
+      - run: cargo +1.96.0 test --manifest-path crates/paste-core/Cargo.toml --no-default-features
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Download exact verified Small pack for guest lifecycle regression
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.paddle_lifecycle }}

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "PasteAtlas"
-version = "0.6.0-alpha.3"
+version = "0.6.0-alpha.4"
 dependencies = [
  "anyhow",
  "argon2",
@@ -22,6 +22,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "paste3000-core",
  "plist",
  "rand 0.8.6",
  "regex",
@@ -3638,6 +3639,15 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "paste3000-core"
+version = "0.6.0-alpha.4"
+dependencies = [
+ "regex",
+ "serde",
+ "sqlx",
 ]
 
 [[package]]

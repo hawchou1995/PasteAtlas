@@ -1,6 +1,6 @@
 [package]
 name = "PasteAtlas"
-version = "0.6.0-alpha.3"
+version = "0.6.0-alpha.4"
 description = "Paste3000: local-first clipboard workbench"
 authors = ["ayangweb (upstream)", "HawChow"]
 license = "Apache-2.0"
@@ -23,6 +23,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+paste3000-core = { path = "../crates/paste-core", features = ["sqlite-types"] }
 tauri = { version = "2", features = ["macos-private-api", "protocol-asset", "tray-icon", "image-ico"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -1,0 +1,39 @@
+//! Shared clipboard classification and privacy rules. No Tauri or OS UI dependencies.
+
+use serde::{Deserialize, Serialize};
+
+pub mod detect;
+pub mod secrets;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "sqlite-types", derive(sqlx::Type))]
+#[cfg_attr(feature = "sqlite-types", sqlx(rename_all = "lowercase"))]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardKind {
+    Text,
+    Image,
+    Files,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "sqlite-types", derive(sqlx::Type))]
+#[cfg_attr(feature = "sqlite-types", sqlx(rename_all = "lowercase"))]
+#[serde(rename_all = "lowercase")]
+pub enum ClipboardSubKind {
+    Rtf,
+    Html,
+    Url,
+    Email,
+    Color,
+    Path,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "sqlite-types", derive(sqlx::Type))]
+#[cfg_attr(feature = "sqlite-types", sqlx(rename_all = "lowercase"))]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Macos,
+    Windows,
+}
+
