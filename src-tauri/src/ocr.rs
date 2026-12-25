@@ -3,6 +3,7 @@ mod providers;
 mod file_image;
 mod cloud;
 mod cloud_runtime;
+mod paddle_plugin;
 pub(crate) use cloud::{CloudProvider,CloudCredentials};
 pub(crate) use cloud_runtime::{recognize as recognize_cloud,layout as cloud_layout};
 
