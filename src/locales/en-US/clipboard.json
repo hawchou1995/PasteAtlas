@@ -114,8 +114,11 @@
   "ocr": {
     "copyMarkdown": "Copy Markdown",
     "copyTsv": "Copy TSV",
+    "layoutHint": "HTML preserves recognized text positions at original image dimensions; it does not recreate fonts, borders, stamps or merged cells.",
+    "layoutSaved": "Layout HTML saved",
     "open": "View / recognize text",
     "running": "Recognizing…",
+    "saveLayout": "Save layout HTML",
     "title": "Local OCR",
     "warning": "Local recognition. Rows and columns are inferred from word positions; no confidence scores or merged-cell detection. Compare with the source. TSV protects formula-like cells."
   },

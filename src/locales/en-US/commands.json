@@ -73,6 +73,7 @@
     "saveClipboardGroupsLayout": "Save group layout",
     "saveImage": "Save image",
     "saveNote": "Save note",
+    "saveOcrLayout": "Save OCR layout",
     "saveOnboarding": "Save onboarding progress",
     "saveSettings": "Save settings",
     "setAutostart": "Set launch at login",

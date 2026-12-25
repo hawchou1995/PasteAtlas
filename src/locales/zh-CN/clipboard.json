@@ -114,8 +114,11 @@
   "ocr": {
     "copyMarkdown": "复制 Markdown",
     "copyTsv": "复制 TSV",
+    "layoutHint": "HTML 以原图像素尺寸保存识别文字的位置，保留相对排版；不保留原图字体、表格边框、印章或合并单元格。",
+    "layoutSaved": "已保存版式 HTML",
     "open": "查看 / 识别文字",
     "running": "识别中…",
+    "saveLayout": "保存版式 HTML",
     "title": "本地 OCR",
     "warning": "本机识别结果。依据文字位置估计行列，无置信分数或合并单元格识别；请核对原图。TSV 会保护类似公式的单元格。"
   },

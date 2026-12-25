@@ -3,10 +3,16 @@ import type { CSSProperties, FC } from "react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnapshot } from "valtio";
-import { copyAiResult, recognizeClipboardImage } from "@/commands";
+import {
+  copyAiResult,
+  recognizeClipboardImage,
+  saveOcrLayout,
+  setClipboardWindowAutoHideSuspended,
+} from "@/commands";
 import AssetImage from "@/components/AssetImage";
 import { settingsState } from "@/stores/settings";
 import type { ClipboardItem } from "@/types/clipboard";
+import { getMessageApi } from "@/utils/feedback";
 import { isMac } from "@/utils/is";
 import { ocrMarkdown, ocrTsv } from "./ocrExport";
 
@@ -40,6 +46,23 @@ const ImageCard: FC<ClipboardItem> = (props) => {
       // Native wrapper reports copy errors.
     }
   };
+  const handleSaveLayout = async () => {
+    if (busy || !enabled) return;
+    setBusy(true);
+    try {
+      await setClipboardWindowAutoHideSuspended(true);
+      if (await saveOcrLayout(id))
+        getMessageApi().success(t("ocr.layoutSaved"));
+    } catch {
+      // Native command reports recognition and export errors.
+    } finally {
+      try {
+        await setClipboardWindowAutoHideSuspended(false);
+      } finally {
+        setBusy(false);
+      }
+    }
+  };
   return (
     <>
       <AssetImage
@@ -64,7 +87,10 @@ const ImageCard: FC<ClipboardItem> = (props) => {
       ) : null}
       {enabled && result !== null ? (
         <Modal
+          closable={!busy}
           footer={null}
+          keyboard={!busy}
+          mask={{ closable: !busy }}
           onCancel={() => setResult(null)}
           open
           title={t("ocr.title")}
@@ -83,13 +109,17 @@ const ImageCard: FC<ClipboardItem> = (props) => {
               readOnly
               value={result}
             />
-            <div className="flex gap-2">
-              <Button onClick={() => void handleCopy(false)}>
+            <p className="text-ant-secondary text-xs">{t("ocr.layoutHint")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={busy} onClick={() => void handleCopy(false)}>
                 {t("ocr.copyTsv")}
               </Button>
-              <Button onClick={() => void handleCopy(true)}>
+              <Button disabled={busy} onClick={() => void handleCopy(true)}>
                 {t("ocr.copyMarkdown")}
               </Button>
+              <Button loading={busy} onClick={() => void handleSaveLayout()}>
+                {t("ocr.saveLayout")}
+              </Button>{" "}
             </div>
           </div>
         </Modal>

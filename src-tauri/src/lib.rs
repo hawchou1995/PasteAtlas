@@ -93,6 +93,7 @@ pub fn run() {
             commands::restart_as_admin,
             commands::read_clipboard,
             commands::preview_ai_input,
+            commands::save_ocr_layout,
             commands::recognize_clipboard_image,
             commands::run_ai_action,
             commands::export_mcp_handoff,

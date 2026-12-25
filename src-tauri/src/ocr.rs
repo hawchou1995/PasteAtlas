@@ -12,13 +12,11 @@ use crate::settings::SettingsStore;
 const MAX_BYTES: usize = 12 * 1024 * 1024;
 const MAX_PIXELS: u64 = 12_000_000;
 const MAX_TEXT: usize = 16 * 1024;
-#[cfg(any(target_os = "windows", test))]
 const MAX_WORDS: usize = 2_000;
 const MAX_PENDING: usize = 3;
 static PENDING: AtomicUsize = AtomicUsize::new(0);
 static SERIAL: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
-#[cfg(any(target_os = "windows", test))]
 #[derive(Clone)]
 struct Word {
     text: String,
@@ -28,11 +26,97 @@ struct Word {
     height: f32,
 }
 
+const MAX_HTML: usize = 512 * 1024;
+
+struct Recognition {
+    text: String,
+    width: u32,
+    height: u32,
+    words: Vec<Word>,
+}
+
+impl Recognition {
+    fn cached(text: String) -> Self {
+        Self { text, width: 0, height: 0, words: Vec::new() }
+    }
+}
+
+pub(crate) struct LayoutExport {
+    pub html: String,
+    pub content_hash: String,
+}
+
+fn valid_word(w: &Word) -> bool {
+    !w.text.trim().is_empty()
+        && [w.x, w.y, w.width, w.height].iter().all(|v| v.is_finite())
+        && w.width > 0.0 && w.height > 0.0
+}
+
+fn escape_html(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            // Avoid control characters in HTML documents.
+            c if c.is_control() => escaped.push(' '),
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
+/// Self-contained original-pixel canvas with selectable OCR word boxes.
+/// No remote resources, hyperlinks, executable content, or raw user CSS.
+fn positioned_html(document: &Recognition) -> Result<String> {
+    use std::fmt::Write as _;
+    let (width, height) = (document.width, document.height);
+    if width == 0 || height == 0 || width > 4096 || height > 4096
+        || u64::from(width) * u64::from(height) > MAX_PIXELS || document.words.len() > MAX_WORDS
+        || !safe_text(&document.text)
+    {
+        return Err(AppError::Clipboard("Invalid OCR layout".into()));
+    }
+    let mut rendered_text = String::new();
+    for word in document.words.iter().filter(|word| valid_word(word)) {
+        if rendered_text.len().saturating_add(word.text.len()).saturating_add(1) > MAX_TEXT {
+            return Err(AppError::Clipboard("OCR layout text is too large".into()));
+        }
+        rendered_text.push_str(&word.text);
+        rendered_text.push(' ');
+    }
+    if !safe_text(&rendered_text) {
+        return Err(AppError::Clipboard("OCR layout text is possibly sensitive or invalid".into()));
+    }
+    let mut html = format!(r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>OCR layout</title><style>html,body{{margin:0;background:white;color:black}}.page{{position:relative;overflow:hidden;background:white}}.word{{position:absolute;display:block;white-space:pre;overflow:hidden;line-height:1;font-family:Arial,sans-serif;box-sizing:border-box}}</style></head><body><main class="page" aria-label="Recognized text layout" style="width:{width}px;height:{height}px">"#);
+    for w in &document.words {
+        if !valid_word(w) { continue; }
+        let left = w.x.floor().clamp(0.0, width as f32) as u32;
+        let top = w.y.floor().clamp(0.0, height as f32) as u32;
+        let right = (w.x + w.width).ceil().clamp(0.0, width as f32) as u32;
+        let bottom = (w.y + w.height).ceil().clamp(0.0, height as f32) as u32;
+        if right <= left || bottom <= top { continue; }
+        let box_width = right - left;
+        let box_height = bottom - top;
+        let font = box_height.saturating_mul(8).div_ceil(10).max(1);
+        // All interpolated CSS values are bounded integers. Text is escaped.
+        let _ = write!(html, r#"<span class="word" style="left:{left}px;top:{top}px;width:{box_width}px;height:{box_height}px;font-size:{font}px">{}</span>"#, escape_html(&w.text));
+        if html.len() > MAX_HTML {
+            return Err(AppError::Clipboard("OCR layout is too large".into()));
+        }
+    }
+    html.push_str("</main></body></html>");
+    if html.len() > MAX_HTML { return Err(AppError::Clipboard("OCR layout is too large".into())); }
+    Ok(html)
+}
 #[cfg(any(target_os = "windows", test))]
-fn layout(mut words: Vec<Word>) -> String {
-    words.retain(|w| !w.text.trim().is_empty() && [w.x, w.y, w.width, w.height].iter().all(|v| v.is_finite()) && w.height > 0.0 && w.width > 0.0);
+fn layout(words: &[Word]) -> String {
+    let mut words: Vec<&Word> = words.iter().filter(|w| valid_word(w)).collect();
     words.sort_by(|a, b| (a.y + a.height / 2.0).total_cmp(&(b.y + b.height / 2.0)));
-    let mut rows: Vec<Vec<Word>> = Vec::new();
+    let mut rows: Vec<Vec<&Word>> = Vec::new();
     for w in words.into_iter().take(MAX_WORDS) {
         if let Some(row) = rows.last_mut() {
             let first = &row[0];
@@ -100,16 +184,34 @@ pub fn enqueue(app: &AppHandle, id: String) {
     tauri::async_runtime::spawn(async move {
         // Give capture/UI a head start. The bounded queue is single flight.
         tokio::time::sleep(Duration::from_millis(350)).await;
-        let _ = run(app, id, reservation).await;
+        let _ = run(app, id, reservation, false).await;
     });
 }
 
 /// Explicit retry/read from clipboard window only; never accepts paths or arbitrary commands.
 pub async fn recognize(app: AppHandle, id: String) -> Result<String> {
-    run(app, id, Reservation::new()?).await
+    Ok(run(app, id, Reservation::new()?, false).await?.0.text)
 }
 
-async fn run(app: AppHandle, id: String, _reservation: Reservation) -> Result<String> {
+/// Re-recognize only after the user requests geometry. Cached searchable text stays intact.
+pub(crate) async fn recognize_layout(app: AppHandle, id: String) -> Result<LayoutExport> {
+    let (document, content_hash) = run(app, id, Reservation::new()?, true).await?;
+    Ok(LayoutExport { html: positioned_html(&document)?, content_hash })
+}
+
+/// Re-check after a dialog delay before exposing the result or writing a file.
+pub(crate) async fn validate_layout_source(app: &AppHandle, id: &str, hash: &str) -> Result<()> {
+    let pool = app.state::<DatabaseState>().pool().await;
+    let item = find_item_by_id(&pool, id).await?
+        .filter(|item| item.kind == ClipboardKind::Image && !item.is_sensitive && item.content_hash == hash)
+        .ok_or_else(|| AppError::Clipboard("OCR image no longer eligible".into()))?;
+    if !source_allowed(app, item.source_app_id.as_deref()) {
+        return Err(AppError::Clipboard("OCR disabled or excluded source".into()));
+    }
+    Ok(())
+}
+
+async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool) -> Result<(Recognition, String)> {
     let _serial = SERIAL.acquire().await.map_err(|_| AppError::Clipboard("OCR unavailable".into()))?;
     if !cfg!(target_os = "windows") { return Err(AppError::Clipboard("Local OCR is currently available on Windows only".into())); }
     if !enabled(&app) { return Err(AppError::Clipboard("OCR disabled".into())); }
@@ -119,7 +221,14 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation) -> Result<St
     if !source_allowed(&app, item.source_app_id.as_deref()) {
         return Err(AppError::Clipboard("OCR excluded source".into()));
     }
-    if let Some(text) = item.search_text.as_ref().filter(|text| safe_text(text)) { return Ok(text.clone()); }
+    if let Some(text) = item.search_text.as_ref() {
+        if !safe_text(text) {
+            return Err(AppError::Clipboard("OCR stored result is possibly sensitive or invalid".into()));
+        }
+        if !with_layout {
+            return Ok((Recognition::cached(text.clone()), item.content_hash));
+        }
+    }
     if !item.size.is_some_and(|n| n > 0 && n <= MAX_BYTES as i64)
         || !matches!((item.width, item.height), (Some(w), Some(h)) if w > 0 && h > 0 && w <= 4096 && h <= 4096 && (w as u64)*(h as u64) <= MAX_PIXELS)
     {
@@ -128,7 +237,7 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation) -> Result<St
     let hash = item.content.strip_suffix(".png").filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
         .ok_or_else(|| AppError::Clipboard("Invalid image identity".into()))?.to_owned();
     let path = app.state::<ImageStore>().origin_path(&item.content);
-    let text = tauri::async_runtime::spawn_blocking(move || {
+    let document = tauri::async_runtime::spawn_blocking(move || {
         // Never send private data to a subprocess. Verify the app-owned image before decoding.
         let mut bytes = Vec::new();
         if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file() && m.len() <= MAX_BYTES as u64) {
@@ -141,28 +250,36 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation) -> Result<St
         }
         engine(&bytes)
     }).await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??;
-    if !source_allowed(&app, item.source_app_id.as_deref()) || !safe_text(&text) { return Err(AppError::Clipboard("OCR disabled, empty, oversized, or possibly sensitive".into())); }
+    if !safe_text(&document.text) {
+        return Err(AppError::Clipboard("OCR empty, oversized, or possibly sensitive".into()));
+    }
+    validate_layout_source(&app, &id, &item.content_hash).await?;
+    if item.search_text.is_some() {
+        // Geometry export can re-recognize, but never overwrites a cached text index.
+        return Ok((document, item.content_hash));
+    }
+    let text = &document.text;
     // Do not rewrite history timestamps. Predicate prevents updating a deleted/changed/sensitive row.
-    if !save_image_ocr_text(&pool, &id, &item.content_hash, &text).await? {
+    if !save_image_ocr_text(&pool, &id, &item.content_hash, text).await? {
         return Err(AppError::Clipboard("Image no longer eligible".into()));
     }
     // If disabled while SQL was in flight, remove only this job's result (never earlier history).
     if !source_allowed(&app, item.source_app_id.as_deref()) {
         let _ = sqlx::query("UPDATE clipboard_items SET search_text = NULL WHERE id = ? AND content_hash = ? AND search_text = ?")
-            .bind(&id).bind(&item.content_hash).bind(&text).execute(&pool).await;
+            .bind(&id).bind(&item.content_hash).bind(text).execute(&pool).await;
         return Err(AppError::Clipboard("OCR disabled".into()));
     }
     let _ = app.emit("clipboard://ocr-indexed", serde_json::json!({"id": id}));
-    Ok(text)
+    Ok((document, item.content_hash))
 }
 
 #[cfg(not(target_os = "windows"))]
-fn engine(_bytes: &[u8]) -> Result<String> {
+fn engine(_bytes: &[u8]) -> Result<Recognition> {
     Err(AppError::Clipboard("Local OCR is currently available on Windows only".into()))
 }
 
 #[cfg(target_os = "windows")]
-fn engine(bytes: &[u8]) -> Result<String> {
+fn engine(bytes: &[u8]) -> Result<Recognition> {
     use windows::Graphics::Imaging::{SoftwareBitmap, BitmapPixelFormat};
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::DataWriter;
@@ -204,7 +321,8 @@ fn engine(bytes: &[u8]) -> Result<String> {
             words.push(Word { text: word.Text().map_err(err)?.to_string(), x: rect.X, y: rect.Y, width: rect.Width, height: rect.Height });
         }
     }
-    Ok(layout(words))
+    let text = layout(&words);
+    Ok(Recognition { text, width: w, height: h, words })
 }
 
 #[cfg(test)]
@@ -213,11 +331,11 @@ mod tests {
     fn word(text: &str, x: f32, y: f32) -> Word { Word {text:text.into(),x,y,width:20.0,height:12.0} }
     #[test]
     fn reconstruct_two_column_layout() {
-        assert_eq!(layout(vec![word("Qty", 80.0, 0.0),word("2",80.0,22.0),word("Name",0.0,0.0),word("Box",0.0,22.0)]), "Name\tQty\nBox\t2");
+        assert_eq!(layout(&[word("Qty", 80.0, 0.0),word("2",80.0,22.0),word("Name",0.0,0.0),word("Box",0.0,22.0)]), "Name\tQty\nBox\t2");
     }
     #[test]
     fn words_in_same_cell_remain_words() {
-        assert_eq!(layout(vec![word("Part",0.0,4.0),word("No",24.0,5.0)]), "Part No");
+        assert_eq!(layout(&[word("Part",0.0,4.0),word("No",24.0,5.0)]), "Part No");
     }
     #[test]
     fn rejects_possible_credential_or_otp() {
@@ -235,5 +353,44 @@ mod tests {
         drop(a);
         assert!(Reservation::new().is_ok());
         drop((b, c));
+    }
+    #[test]
+    fn positioned_html_retains_original_relative_geometry_and_escapes_text() {
+        let doc = Recognition {
+            text: "Invoice & Qty".into(), width: 480, height: 160,
+            words: vec![word("Invoice & '<tag>'", 20.0, 15.0), word("Qty", 310.0, 15.0),
+                        word("2", 310.0, 80.0), word("<img src=x onerror=alert(1)>", 20.0, 80.0)],
+        };
+        let html = positioned_html(&doc).unwrap();
+        assert!(html.contains("width:480px;height:160px"));
+        assert!(html.contains("left:20px;top:15px;width:20px;height:12px"));
+        assert!(html.contains("left:310px;top:80px;width:20px;height:12px"));
+        assert!(html.contains("Invoice &amp; &#39;&lt;tag&gt;&#39;"));
+        assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
+        assert!(!html.contains("<img"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("url("));
+        assert!(html.contains("default-src 'none'"));
+    }
+
+    #[test]
+    fn positioned_html_clips_out_of_page_boxes_and_rejects_invalid_dimensions() {
+        let mut doc = Recognition {
+            text: "Box".into(), width: 100, height: 100,
+            words: vec![word("outside", 110.0, 20.0), word("Box", 90.0, 95.0)],
+        };
+        let html = positioned_html(&doc).unwrap();
+        assert!(!html.contains(">outside<"));
+        assert!(html.contains("left:90px;top:95px;width:10px;height:5px"));
+        doc.width = 0;
+        assert!(positioned_html(&doc).is_err());
+    }
+    #[test]
+    fn positioned_html_rejects_sensitive_words_even_if_summary_is_benign() {
+        let document = Recognition {
+            text: "Invoice".into(), width: 100, height: 100,
+            words: vec![word("password", 0.0, 0.0), word("example", 0.0, 20.0)],
+        };
+        assert!(positioned_html(&document).is_err());
     }
 }

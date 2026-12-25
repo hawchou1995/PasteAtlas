@@ -356,6 +356,13 @@ export const previewAiInput = async (id: string) => {
   );
 };
 
+export const saveOcrLayout = async (id: string) => {
+  return await call<boolean>(
+    TAURI_COMMAND.SAVE_OCR_LAYOUT,
+    "commands:labels.saveOcrLayout",
+    { id },
+  );
+};
 export const recognizeClipboardImage = async (id: string) => {
   return await call<string>(
     TAURI_COMMAND.RECOGNIZE_CLIPBOARD_IMAGE,

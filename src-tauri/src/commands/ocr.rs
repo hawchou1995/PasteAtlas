@@ -8,3 +8,35 @@ pub async fn recognize_clipboard_image(app: AppHandle, window: WebviewWindow, id
     }
     crate::ocr::recognize(app, id).await
 }
+
+/// Save the selected image's local OCR text geometry to a self-contained HTML file.
+/// The destination must be chosen through the native dialog; never accept a caller path.
+#[tauri::command]
+pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String) -> Result<bool> {
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
+        return Err(AppError::Clipboard("Clipboard window required".into()));
+    }
+    let layout = crate::ocr::recognize_layout(app.clone(), id.clone()).await?;
+    let Some(target) = app.dialog().file()
+        .add_filter("HTML", &["html"])
+        .set_file_name("ocr-layout.html")
+        .blocking_save_file() else {
+        return Ok(false);
+    };
+    let path = target.into_path().map_err(|_| AppError::Clipboard("Invalid save path".into()))?;
+    if !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("html")) {
+        return Err(AppError::Clipboard("Choose an .html destination".into()));
+    }
+    crate::ocr::validate_layout_source(&app, &id, &layout.content_hash).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let parent = path.parent().ok_or_else(|| AppError::Clipboard("Invalid save directory".into()))?;
+        let failure = |_| AppError::Clipboard("Could not save OCR layout; choose a new filename".into());
+        let mut file = tempfile::NamedTempFile::new_in(parent).map_err(failure)?;
+        file.write_all(layout.html.as_bytes()).map_err(failure)?;
+        file.persist_noclobber(&path)
+            .map_err(|_| AppError::Clipboard("Could not save OCR layout; choose a new filename".into()))?;
+        Ok(true)
+    }).await.map_err(|_| AppError::Clipboard("OCR export worker stopped".into()))?
+}
