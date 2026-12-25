@@ -1,6 +1,6 @@
 import { Button, Input, Modal, Select } from "antd";
 import type { CSSProperties, FC } from "react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnapshot } from "valtio";
 import {
@@ -12,10 +12,11 @@ import AssetImage from "@/components/AssetImage";
 import { settingsState } from "@/stores/settings";
 import type { ClipboardItem } from "@/types/clipboard";
 import { getMessageApi } from "@/utils/feedback";
-import { localOcrProviders } from "@/constants/ocrPlugins";
-import type { LocalOcrProvider } from "@/types/settings";
+import { cloudOcrProviders, localOcrProviders } from "@/constants/ocrPlugins";
+import type { CloudOcrProvider, LocalOcrProvider } from "@/types/settings";
 import { ocrMarkdown, ocrTsv } from "./ocrExport";
 
+const CloudOcrDialog = lazy(() => import("./CloudOcrDialog"));
 const ImageCard: FC<ClipboardItem> = (props) => {
   const { imageThumbnailPath, id, isSensitive } = props;
   const { clipboard } = useSnapshot(settingsState);
@@ -27,6 +28,8 @@ const ImageCard: FC<ClipboardItem> = (props) => {
   };
   const [preferred, setPreferred] = useState<LocalOcrProvider>();
   const [resultProvider, setResultProvider] = useState<LocalOcrProvider>();
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const [cloudResultProvider, setCloudResultProvider] = useState<CloudOcrProvider>();
   const fileImage = props.kind === "files";
   const [file] = props.fileEntries ?? [];
   const supportedFile =
@@ -42,6 +45,8 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     : providers.includes(clipboard.capture.ocrProvider)
       ? clipboard.capture.ocrProvider
       : providers[0];
+  const clouds = cloudOcrProviders(clipboard.capture);
+  const cloudEnabled = !fileImage && clipboard.capture.image && clipboard.capture.imageOcr && !isSensitive && clouds.length > 0;
   const enabled =
     (fileImage ? clipboard.capture.files : clipboard.capture.image) &&
     clipboard.capture.imageOcr &&
@@ -55,6 +60,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
       const next = await recognizeClipboardImage(id, regenerate, provider);
       setResult(next);
       setResultProvider(provider);
+      setCloudResultProvider(undefined);
     } catch {
       // Command wrapper reports unavailable engine / busy / limits.
     } finally {
@@ -62,7 +68,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     }
   };
   const handleCopy = async (markdown: boolean) => {
-    if (result === null || !enabled) return;
+    if (result === null || (!enabled && !cloudEnabled)) return;
     try {
       await copyAiResult(markdown ? ocrMarkdown(result) : ocrTsv(result));
     } catch {
@@ -70,10 +76,10 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     }
   };
   const handleSaveLayout = async () => {
-    if (busy || !enabled) return;
+    if (busy || (!enabled && !cloudEnabled)) return;
     setBusy(true);
     try {
-      if (await saveOcrLayout(id, resultProvider))
+      if (await saveOcrLayout(id, resultProvider, cloudResultProvider))
         getMessageApi().success(t("ocr.layoutSaved"));
     } catch {
       // Native command reports recognition and export errors.
@@ -103,7 +109,20 @@ const ImageCard: FC<ClipboardItem> = (props) => {
           {busy ? t("ocr.running") : t(fileImage ? "ocr.fileOpen" : "ocr.open")}
         </button>
       ) : null}
-      {enabled && result !== null ? (
+      {cloudEnabled ? (
+        <button className="self-start border-0 bg-transparent px-1 text-ant-primary text-xs" type="button"
+          onClick={(event)=>{event.stopPropagation();setCloudOpen(true);}}
+          onDoubleClick={(event)=>event.stopPropagation()} onMouseDown={(event)=>event.stopPropagation()}>
+          {t("ocr.cloudTitle")}
+        </button>
+      ) : null}
+      {cloudEnabled && cloudOpen ? (
+        <Suspense fallback={null}>
+          <CloudOcrDialog id={id} providers={clouds} close={()=>setCloudOpen(false)}
+            onResult={(text, cloud)=>{setResult(text);setResultProvider(undefined);setCloudResultProvider(cloud);setCloudOpen(false);}} />
+        </Suspense>
+      ) : null}
+      {(enabled || cloudEnabled) && result !== null && !cloudOpen ? (
         <Modal
           closable={!busy}
           footer={null}
@@ -121,7 +140,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
             onMouseDown={(event) => event.stopPropagation()}
             role="presentation"
           >
-            <p className="text-ant-secondary text-xs">{t(fileImage ? "ocr.fileWarning" : "ocr.warning")}</p>
+            <p className="text-ant-secondary text-xs">{t(cloudResultProvider ? "ocr.cloudWarning" : fileImage ? "ocr.fileWarning" : "ocr.warning")}</p>
             <div className="flex flex-wrap items-center gap-2">
               <Select<LocalOcrProvider>
                 className="min-w-36"
@@ -131,17 +150,19 @@ const ImageCard: FC<ClipboardItem> = (props) => {
                 onChange={setPreferred}
                 aria-label={t("ocr.engine")}
               />
-              <Button loading={busy} disabled={!provider} onClick={() => void handleRecognize(true)}>
+              <Button loading={busy} disabled={!enabled || !provider} onClick={() => void handleRecognize(true)}>
                 {t("ocr.regenerate")}
               </Button>
+              {cloudEnabled ? <Button disabled={busy} onClick={()=>setCloudOpen(true)}>{t("ocr.cloudTitle")}</Button> : null}
             </div>
+            {cloudResultProvider || resultProvider ? <p className="text-ant-secondary text-xs">{t("ocr.resultEngine", { name: cloudResultProvider ? t(`ocr.cloudProviders.${cloudResultProvider}`) : t(`ocr.providers.${resultProvider}`) })}</p> : null}
             <Input.TextArea
               aria-label={t("ocr.title")}
               autoSize={{ maxRows: 12, minRows: 4 }}
               readOnly
               value={result}
             />
-            <p className="text-ant-secondary text-xs">{t("ocr.layoutHint")}</p>
+            <p className="text-ant-secondary text-xs">{t(cloudResultProvider ? "ocr.cloudLayoutHint" : "ocr.layoutHint")}</p>
             <div className="flex flex-wrap gap-2">
               <Button disabled={busy} onClick={() => void handleCopy(false)}>
                 {t("ocr.copyTsv")}

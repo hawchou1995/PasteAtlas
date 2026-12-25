@@ -100,6 +100,7 @@ pub fn run() {
             commands::preview_ai_input,
             commands::save_ocr_layout,
             commands::recognize_clipboard_image,
+            commands::recognize_cloud_ocr,
             commands::run_ai_action,
             commands::export_mcp_handoff,
             commands::mcp_publish_share,

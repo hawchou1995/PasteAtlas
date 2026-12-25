@@ -23,7 +23,7 @@ import type {
   ClipboardSubKind,
   UpdateNoteResult,
 } from "@/types/clipboard";
-import type { CategoryRule, LocalOcrProvider, Settings, SettingsPatch } from "@/types/settings";
+import type { CategoryRule, CloudOcrCredentials, CloudOcrProvider, LocalOcrProvider, Settings, SettingsPatch } from "@/types/settings";
 import { getMessageApi, getModalApi } from "@/utils/feedback";
 import { log } from "@/utils/log";
 import { confirmClearClipboardItems } from "./confirmClearClipboardItems";
@@ -356,11 +356,11 @@ export const previewAiInput = async (id: string) => {
   );
 };
 
-export const saveOcrLayout = async (id: string, provider?: LocalOcrProvider) => {
+export const saveOcrLayout = async (id: string, provider?: LocalOcrProvider, cloudProvider?: CloudOcrProvider) => {
   return await call<boolean>(
     TAURI_COMMAND.SAVE_OCR_LAYOUT,
     "commands:labels.saveOcrLayout",
-    { id, provider },
+    { id, provider, cloudProvider },
   );
 };
 export const recognizeClipboardImage = async (id: string, regenerate = false, provider?: LocalOcrProvider) => {
@@ -369,6 +369,15 @@ export const recognizeClipboardImage = async (id: string, regenerate = false, pr
     "commands:labels.recognizeClipboardImage",
     { id, regenerate, provider },
   );
+};
+export const recognizeCloudOcr = async (id: string, provider: CloudOcrProvider, credentials: CloudOcrCredentials) => {
+  // Credential-bearing IPC is not sent through the generic logging wrapper.
+  try {
+    return await invoke<string>(TAURI_COMMAND.RECOGNIZE_CLOUD_OCR, { id, provider, credentials });
+  } catch {
+    getMessageApi().error(i18n.t("clipboard:ocr.cloudFailed"));
+    throw new Error("Cloud OCR did not complete");
+  }
 };
 export const runAiAction = async (
   id: string,

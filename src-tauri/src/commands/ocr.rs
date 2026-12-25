@@ -23,14 +23,18 @@ pub async fn recognize_clipboard_image(app: AppHandle, window: WebviewWindow, id
 /// Save the selected image's local OCR text geometry to a self-contained HTML file.
 /// The destination must be chosen through the native dialog; never accept a caller path.
 #[tauri::command]
-pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String, provider: Option<crate::settings::OcrProvider>) -> Result<bool> {
+pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String, provider: Option<crate::settings::OcrProvider>, cloud_provider: Option<crate::ocr::CloudProvider>) -> Result<bool> {
     use std::io::Write;
     use tauri_plugin_dialog::DialogExt;
     if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
         return Err(AppError::Clipboard("Clipboard window required".into()));
     }
     let _manual = begin_manual_ocr()?;
-    let layout = crate::ocr::recognize_layout(app.clone(), id.clone(), provider).await?;
+    let layout = if let Some(cloud) = cloud_provider {
+        crate::ocr::cloud_layout(&app, &id, cloud).await?
+    } else {
+        crate::ocr::recognize_layout(app.clone(), id.clone(), provider).await?
+    };
     let Some(target) = app.dialog().file()
         .add_filter("HTML", &["html"])
         .set_file_name("ocr-layout.html")
@@ -51,4 +55,15 @@ pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String, 
             .map_err(|_| AppError::Clipboard("Could not save OCR layout; choose a new filename".into()))?;
         Ok(true)
     }).await.map_err(|_| AppError::Clipboard("OCR export worker stopped".into()))?
+}
+
+
+/// The only cloud OCR IPC entry: user-selected clipboard window, one request.
+#[tauri::command]
+pub async fn recognize_cloud_ocr(app: AppHandle, window: WebviewWindow, id: String, provider: crate::ocr::CloudProvider, credentials: crate::ocr::CloudCredentials) -> Result<String> {
+    if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
+        return Err(AppError::Clipboard("Clipboard window required".into()));
+    }
+    let _manual = begin_manual_ocr()?;
+    crate::ocr::recognize_cloud(app,id,provider,credentials).await
 }

@@ -68,6 +68,7 @@ export const TAURI_COMMAND = {
   POPUP_CLIPBOARD_ITEM_MENU: "popup_clipboard_item_menu",
   PREVIEW_AI_INPUT: "preview_ai_input",
   PREVIEW_CATEGORY_RULES: "preview_category_rules",
+  RECOGNIZE_CLOUD_OCR: "recognize_cloud_ocr",
   RECOGNIZE_CLIPBOARD_IMAGE: "recognize_clipboard_image",
   RELEASE_WINDOW_KEEPALIVE: "release_window_keepalive",
   RESET_SETTINGS: "reset_settings",

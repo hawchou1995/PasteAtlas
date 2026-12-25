@@ -840,11 +840,11 @@ export const preferenceTabs: PreferenceTab[] = [
       {
         id: "officialCloudOcr",
         settings: [
-          officialOcrPlugin("baidu", false),
-          officialOcrPlugin("tencent", false),
-          officialOcrPlugin("alibaba", false),
-          officialOcrPlugin("google", false),
-          officialOcrPlugin("azure", false),
+          officialOcrPlugin("baidu"),
+          officialOcrPlugin("tencent"),
+          officialOcrPlugin("alibaba"),
+          officialOcrPlugin("google"),
+          officialOcrPlugin("azure"),
         ],
       },
     ],

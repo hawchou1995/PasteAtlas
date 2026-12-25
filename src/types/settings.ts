@@ -115,6 +115,15 @@ export interface Display {
   fileMaxCount: number;
 }
 
+export type CloudOcrProvider =
+  | "baiduAccurate" | "tencentAccurate" | "alibabaGeneral" | "googleVision" | "azureRead";
+export type CloudOcrCredentials =
+  | { type: "baiduAccessToken"; token: string }
+  | { type: "googleAccessToken"; token: string; project: string }
+  | { type: "azureSubscriptionKey"; resource: string; key: string }
+  | { type: "tencentSecret"; secretId: string; secretKey: string; sessionToken?: string }
+  | { type: "alibabaSecret"; accessKeyId: string; accessKeySecret: string; securityToken?: string };
+
 export type LocalOcrProvider = "native" | "paddleX" | "umiOcr";
 export type OcrPluginId =
   | LocalOcrProvider

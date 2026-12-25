@@ -131,6 +131,19 @@
       "native": "Windows OCR",
       "paddleX": "PaddleX",
       "umiOcr": "Umi-OCR"
+    },
+    "cloudTitle": "Cloud OCR",
+    "cloudRecognize": "Recognize this image (confirm upload)",
+    "cloudWarning": "Only the current selected image goes to the official provider; charges may apply. Use scoped temporary credentials, not master keys. Credentials are per request; avoid copying long-lived keys into clipboard history.",
+    "cloudFailed": "Cloud OCR did not complete. Check configuration, provider permissions, quota or image limits. No automatic retry.",
+    "cloudLayoutHint": "Save the existing cloud geometry within 10 minutes, without another billable request.",
+    "resultEngine": "Result engine: {{name}}",
+    "cloudProviders": {
+      "baiduAccurate": "Baidu accurate OCR",
+      "tencentAccurate": "Tencent accurate OCR",
+      "alibabaGeneral": "Alibaba Cloud general OCR",
+      "googleVision": "Google Cloud Vision",
+      "azureRead": "Azure AI Vision Read"
     }
   },
   "quickActions": {

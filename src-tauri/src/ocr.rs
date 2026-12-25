@@ -1,6 +1,10 @@
 //! Built-in background OCR and explicitly confirmed loopback OCR for selected images.
 mod providers;
 mod file_image;
+mod cloud;
+mod cloud_runtime;
+pub(crate) use cloud::{CloudProvider,CloudCredentials};
+pub(crate) use cloud_runtime::{recognize as recognize_cloud,layout as cloud_layout};
 
 use std::io::Read;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -47,6 +51,7 @@ pub(crate) struct LayoutExport {
     pub html: String,
     pub content_hash: String,
     pub file_digest: Option<String>,
+    pub cloud_provider: Option<CloudProvider>,
 }
 
 fn valid_word(w: &Word) -> bool {
@@ -213,15 +218,17 @@ pub(crate) async fn recognize_layout(app: AppHandle, id: String, requested: Opti
         let _reservation = reservation;
         let content_hash = item.content_hash.clone();
         let (document, digest) = file_image::run(app, item).await?;
-        return Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: Some(digest) });
+        return Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: Some(digest), cloud_provider: None });
     }
     let (document, content_hash) = run(app, id, reservation, true, true, false, requested).await?;
-    Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: None })
+    Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: None, cloud_provider: None })
 }
 
 /// Re-check the exact selected source after the native save dialog.
 pub(crate) async fn validate_export_source(app: &AppHandle, id: &str, layout: &LayoutExport) -> Result<()> {
-    if let Some(digest) = &layout.file_digest {
+    if let Some(provider) = layout.cloud_provider {
+        cloud_runtime::validate(app, id, &layout.content_hash, provider).await
+    } else if let Some(digest) = &layout.file_digest {
         file_image::validate_digest(app, id, &layout.content_hash, digest).await
     } else {
         validate_layout_source(app, id, &layout.content_hash).await

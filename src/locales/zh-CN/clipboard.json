@@ -131,6 +131,19 @@
       "native": "Windows OCR",
       "paddleX": "PaddleX",
       "umiOcr": "Umi-OCR"
+    },
+    "cloudTitle": "云端 OCR",
+    "cloudRecognize": "识别此图（需确认上传）",
+    "cloudWarning": "仅向所选官方服务发送当前单张图片，可能产生费用。请勿使用长期主密钥或不必要的广泛权限。凭据只在本次请求中使用；避免把长期密钥复制进历史剪贴板。",
+    "cloudFailed": "云 OCR 未完成，请检查配置、服务商权限、额度或图像尺寸。未自动重试。",
+    "cloudLayoutHint": "云端版式使用本次已返回的坐标，10 分钟内可保存，无需再次付费调用。",
+    "resultEngine": "结果引擎：{{name}}",
+    "cloudProviders": {
+      "baiduAccurate": "百度高精度 OCR",
+      "tencentAccurate": "腾讯高精度 OCR",
+      "alibabaGeneral": "阿里云通用 OCR",
+      "googleVision": "Google Cloud Vision",
+      "azureRead": "Azure AI Vision Read"
     }
   },
   "quickActions": {
