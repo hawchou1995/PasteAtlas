@@ -72,3 +72,23 @@ scale, and fixture size (e.g. 100, 1,000, 10,000 entries).
 A 100× improvement in a narrowly isolated operation may be possible.
 For whole-app launch, CPU time, or memory, report measured numbers and
 limits rather than promise a target before profiling.
+
+
+## 0.5 history hot path (synthetic SQLite)
+
+Reproduce the regression test with `python scripts/test-history-hot-path.py`.
+Run the benchmark with `--benchmark 10000` and `--benchmark 30000`.
+
+| Workload | Before median | After median | Ratio |
+| --- | ---: | ---: | ---: |
+| 10k rows: first page + count | 1.9850 ms | 0.1386 ms | 14.3x |
+| 30k rows: first page + count | 7.5111 ms | 0.3266 ms | 23.0x |
+| 10k rows: 100 metadata reuses | 3.6064 ms | 0.4489 ms | 8.0x |
+| 30k rows: 100 metadata reuses | 3.8824 ms | 0.4691 ms | 8.3x |
+
+In-memory Python SQLite 3.53.4, identical synthetic query projection/order and
+fixture, not native application timings. The added index costs 328/1008 KiB at
+10k/30k rows and about 7-8 microseconds of insertion overhead per row.
+The SQL migration preserves FTS indexing on actual search-text/note and rowid
+changes; metadata-only changes no longer rebuild trigrams. Native startup,
+background CPU/private memory and UI latency still require separate guest runs.
