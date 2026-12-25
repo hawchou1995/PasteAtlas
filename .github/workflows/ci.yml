@@ -4,10 +4,16 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      paddle_worker:
+        description: "Build and verify optional official PP-OCRv6 worker in Windows guest"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   windows:
+    if: ${{ !inputs.paddle_worker }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -64,3 +70,65 @@ jobs:
           path: installer
       - shell: pwsh
         run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer
+
+  paddle-worker:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.paddle_worker }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        working-directory: integrations/ocr-paddle
+        run: |
+          rustup toolchain install nightly-2026-09-08 --profile minimal
+          if ($LASTEXITCODE) { throw 'Nightly toolchain unavailable' }
+          cargo +nightly-2026-09-08 generate-lockfile
+          if ($LASTEXITCODE) { throw 'Lockfile failed' }
+          cargo +nightly-2026-09-08 test --locked
+          if ($LASTEXITCODE) { throw 'Worker fixture tests failed' }
+          cargo +nightly-2026-09-08 build --release --locked
+          if ($LASTEXITCODE) { throw 'Worker build failed' }
+          cargo +nightly-2026-09-08 tree --locked | Set-Content dependency-tree.txt
+          if ($LASTEXITCODE) { throw 'Dependency tree failed' }
+          Get-FileHash -LiteralPath target/release/paste3000-ocr-paddle.exe -Algorithm SHA256 | ConvertTo-Json | Set-Content worker-sha256.json
+      - name: Synthetic tiny model inference
+        shell: pwsh
+        working-directory: integrations/ocr-paddle
+        run: |
+          ./test-model-guest.ps1 -Preset tiny
+          Copy-Item -LiteralPath guest-model-smoke.json -Destination guest-tiny.json
+      - name: Synthetic small model inference
+        shell: pwsh
+        working-directory: integrations/ocr-paddle
+        run: |
+          ./test-model-guest.ps1 -Preset small
+          Copy-Item -LiteralPath guest-model-smoke.json -Destination guest-small.json
+      - name: Verified optional plugin packs
+        shell: pwsh
+        working-directory: integrations/ocr-paddle
+        run: |
+          foreach ($preset in @('tiny','small')) {
+            $package = Join-Path $env:RUNNER_TEMP "paste3000-ocr-$preset"
+            $models = Join-Path $package 'models'
+            New-Item -ItemType Directory -Path $models -Force | Out-Null
+            Copy-Item -LiteralPath target/release/paste3000-ocr-paddle.exe -Destination $package
+            Copy-Item -LiteralPath (Join-Path 'target/release/models' $preset) -Destination $models -Recurse
+            Copy-Item -LiteralPath notices -Destination $package -Recurse
+            Copy-Item -LiteralPath models.json -Destination $package
+            Copy-Item -LiteralPath README.md -Destination $package
+            Compress-Archive -Path (Join-Path $package '*') -DestinationPath "paste3000-ocr-$preset.zip"
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Official-PaddleOCR-worker-guest
+          path: |
+            integrations/ocr-paddle/Cargo.lock
+            integrations/ocr-paddle/dependency-tree.txt
+            integrations/ocr-paddle/worker-sha256.json
+            integrations/ocr-paddle/guest-tiny.json
+            integrations/ocr-paddle/guest-small.json
+            integrations/ocr-paddle/paste3000-ocr-*.zip
+          if-no-files-found: warn
