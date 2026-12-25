@@ -7,6 +7,7 @@ use crate::core::Result;
 use crate::db::models::{ClipboardItem, ClipboardItemQuery, ClipboardKind};
 #[cfg(test)]
 use crate::db::models::{ClipboardGroupFilter, ClipboardItemSort};
+use paste3000_core::history_metadata;
 use paste3000_core::history_query::PreparedHistoryQuery;
 use paste3000_core::history_read::{count_history_list, fetch_history_list_page, find_history_list_item};
 
@@ -234,21 +235,15 @@ pub async fn find_item_for_list_by_id(
 
 /// 翻转 `is_favorite`（收藏 / 取消收藏），返回翻转后的新状态。
 pub async fn toggle_item_favorite(pool: &SqlitePool, id: &str) -> Result<bool> {
-    let new_value: bool = sqlx::query_scalar(
-        "UPDATE clipboard_items SET is_favorite = NOT is_favorite WHERE id = ? RETURNING is_favorite",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await
-    .context("failed to toggle clipboard item favorite")?;
+    let new_value = history_metadata::toggle_item_favorite(pool, id)
+        .await
+        .context("failed to toggle clipboard item favorite")?;
     Ok(new_value)
 }
 
 /// 幂等地将 `is_favorite` 置为 true（已收藏的无变化）。auto-favorite 场景用。
 pub async fn mark_item_favorite(pool: &SqlitePool, id: &str) -> Result<()> {
-    sqlx::query("UPDATE clipboard_items SET is_favorite = 1 WHERE id = ?")
-        .bind(id)
-        .execute(pool)
+    history_metadata::mark_item_favorite(pool, id)
         .await
         .context("failed to mark clipboard item favorite")?;
     Ok(())
@@ -256,13 +251,9 @@ pub async fn mark_item_favorite(pool: &SqlitePool, id: &str) -> Result<()> {
 
 /// 翻转 `is_pinned`（置顶 / 取消置顶），返回翻转后的新状态。
 pub async fn toggle_item_pinned(pool: &SqlitePool, id: &str) -> Result<bool> {
-    let new_value: bool = sqlx::query_scalar(
-        "UPDATE clipboard_items SET is_pinned = NOT is_pinned WHERE id = ? RETURNING is_pinned",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await
-    .context("failed to toggle clipboard item pinned")?;
+    let new_value = history_metadata::toggle_item_pinned(pool, id)
+        .await
+        .context("failed to toggle clipboard item pinned")?;
     Ok(new_value)
 }
 
@@ -279,10 +270,7 @@ pub async fn update_item_note(pool: &SqlitePool, id: &str, note: Option<&str>) -
 
 /// 更新条目所属分组；不刷新 `updated_at`，避免污染最近使用排序。
 pub async fn update_item_group(pool: &SqlitePool, id: &str, group_id: Option<&str>) -> Result<()> {
-    sqlx::query("UPDATE clipboard_items SET group_id = ? WHERE id = ?")
-        .bind(group_id)
-        .bind(id)
-        .execute(pool)
+    history_metadata::update_item_group(pool, id, group_id)
         .await
         .context("failed to update clipboard item group")?;
     Ok(())
@@ -603,6 +591,35 @@ mod tests {
             assert_eq!(error.to_string(), context);
             assert!(matches!(metadata_sqlx_error(&error), Some(sqlx::Error::PoolClosed)));
         }
+    }
+
+    #[tokio::test]
+    async fn shared_history_metadata_executes_on_the_existing_caller_pool() {
+        let pool = memory_pool().await;
+        let id = "shared's fixture";
+        let item = sample_item(id);
+        insert_item(&pool, &item).await.unwrap();
+
+        assert!(history_metadata::toggle_item_favorite(&pool, id).await.unwrap());
+        assert!(find_item_by_id(&pool, id).await.unwrap().unwrap().is_favorite);
+        assert!(!toggle_item_favorite(&pool, id).await.unwrap());
+        history_metadata::mark_item_favorite(&pool, id).await.unwrap();
+        assert!(history_metadata::toggle_item_pinned(&pool, id).await.unwrap());
+        let error = history_metadata::update_item_group(&pool, id, Some("missing group")).await.unwrap_err();
+        assert!(matches!(error, sqlx::Error::Database(error) if error.is_foreign_key_violation()));
+        history_metadata::update_item_group(&pool, id, None).await.unwrap();
+        let found = find_item_by_id(&pool, id).await.unwrap().unwrap();
+        assert!(found.is_favorite && found.is_pinned);
+        assert_eq!(found.updated_at, item.updated_at);
+        assert_eq!(found.content_hash, item.content_hash);
+        assert_eq!(found.group_id, None);
+        assert!(matches!(history_metadata::toggle_item_pinned(&pool, "missing").await,
+            Err(sqlx::Error::RowNotFound)));
+        history_metadata::mark_item_favorite(&pool, "missing").await.unwrap();
+        history_metadata::update_item_group(&pool, "missing", Some("missing group")).await.unwrap();
+        pool.close().await;
+        assert!(matches!(history_metadata::toggle_item_favorite(&pool, id).await,
+            Err(sqlx::Error::PoolClosed)));
     }
 
     #[tokio::test]

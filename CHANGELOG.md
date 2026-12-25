@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.15] - Candidate
+
+- Share the four existing SQLite favorite, pin and group-assignment metadata writes on the caller-owned pool without changing SQL, return values, missing-row semantics, foreign key errors, timestamps or host authorization.
+
 ## [0.6.0-alpha.14] - Candidate
 
 - Share internal typed SQLite history list/count/list-by-ID read execution on a caller-owned pool, without changing the existing query, schema, timestamp codec, write paths or host privacy boundary.
