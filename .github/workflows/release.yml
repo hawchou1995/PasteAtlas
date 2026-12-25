@@ -103,8 +103,10 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         run: python scripts/release-manifest.py manifest
+      - name: Package complete standalone MCP adapter
+        run: python -m zipfile -c Paste3000-MCP-stdio.zip integrations/mcp/pasteatlas-handoff.mjs integrations/mcp/pasteatlas-collaboration.mjs integrations/mcp/packs.mjs integrations/mcp/COLLABORATION.md integrations/mcp/PACKS.md integrations/mcp/README.md
       - name: Create draft for final review (never publish here)
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: gh release create "$RELEASE_TAG" release-assets/* integrations/mcp/pasteatlas-handoff.mjs --verify-tag --draft --generate-notes --title "PasteAtlas $RELEASE_TAG"
+        run: gh release create "$RELEASE_TAG" release-assets/* Paste3000-MCP-stdio.zip integrations/mcp/pasteatlas-handoff.mjs --verify-tag --draft --generate-notes --title "Paste3000 $RELEASE_TAG"
