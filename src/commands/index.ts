@@ -556,6 +556,7 @@ export const exportThemeCss = (css: string) => {
 export type McpProposalAction =
   | { kind: "createGroup"; name: string }
   | { kind: "renameGroup"; groupId: string; name: string }
+  | { kind: "moveItems"; itemIds: string[]; groupId: string }
   | { kind: "categoryRule"; groupId: string; name: string; pattern: string }
   | { kind: "theme"; name: string; css: string }
   | {
@@ -574,21 +575,47 @@ export interface McpProposal {
   action: McpProposalAction;
 }
 
+export interface McpSharedItem {
+  id: string;
+  groupId: string;
+  text: string;
+}
+
+export interface McpProposalReview {
+  proposal: McpProposal;
+  items: McpSharedItem[];
+}
+
+export const mcpPreviewItems = (groupId: string) =>
+  call<McpSharedItem[]>(
+    TAURI_COMMAND.MCP_PREVIEW_ITEMS,
+    "commands:labels.mcpCollaboration",
+    { groupId },
+  );
+
+export const mcpApplyMove = (expected: McpProposal) =>
+  call<void>(TAURI_COMMAND.MCP_APPLY_MOVE, "commands:labels.mcpCollaboration", {
+    expected,
+  });
+
 export interface McpShareSetup {
   expiresAt: number;
   command: string;
   args: string[];
 }
 
-export const mcpPublishShare = (groupIds: string[]) =>
+export const mcpPublishShare = (
+  expectedGroups: { id: string; name: string }[],
+  items: McpSharedItem[],
+) =>
   call<McpShareSetup>(
     TAURI_COMMAND.MCP_PUBLISH_SHARE,
     "commands:labels.mcpCollaboration",
-    { groupIds },
+    { expectedGroups, items },
   );
 
 export const mcpReadProposal = () =>
-  call<McpProposal | null>(
+  call<McpProposalReview | null>(
     TAURI_COMMAND.MCP_READ_PROPOSAL,
     "commands:labels.mcpCollaboration",
   );

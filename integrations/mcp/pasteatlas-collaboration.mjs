@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { TextDecoder } from "node:util";
 
 const [,, directory, ...extra] = process.argv;
-const MAX = 64 * 1024, TTL = 10 * 60 * 1000, MAX_GROUPS = 32;
+const MAX = 64 * 1024, TTL = 10 * 60 * 1000, MAX_GROUPS = 32, MAX_ITEMS = 8, MAX_ITEM_BYTES = 512;
 const VERSIONS = ["2025-11-25","2025-06-18","2025-03-26","2024-11-05"];
 const decoder = new TextDecoder("utf-8", { fatal:true });
 const record = v => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -14,6 +14,10 @@ const uuid = v=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 const name = v=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=32&&!/^\d{4,8}$/.test(v)&&!/[\u0000-\u001f\u007f]/.test(v)
   &&!/(?:password|passwd|secret|token|otp|verification code|密码|验证码)\s*[:=：]|(?:sk-|ghp_|github_pat_|AKIA)[A-Za-z0-9_]{12,}/i.test(v);
 const bounded = (v,max)=>typeof v==="string"&&v.trim().length>0&&Buffer.byteLength(v,"utf8")<=max&&!v.includes("\u0000");
+const safeText = v => bounded(v,MAX_ITEM_BYTES)
+  && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(v)
+  && !/\b\d{4,8}\b/.test(v)
+  && !/(?:\b(?:otp|verification code|one[ -]?time|passcode|password|passwd|secret|token|api[ _-]?key|bearer|cookie|authorization|recovery code|pin)\b|验证码|密码|口令|密钥|凭据|authorization|-----BEGIN|\b(?:sk-|ghp_|github_pat_|AKIA|ASIA|xox[baprs]-)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/i.test(v);
 function root(){
   if(extra.length || !directory || !isAbsolute(directory)||basename(normalize(directory))!=="mcp-collaboration") throw Error("Unavailable");
   if(!lstatSync(directory).isDirectory()||realpathSync(directory)!==normalize(directory))throw Error("Unavailable");
@@ -34,17 +38,23 @@ function readFixed(file){
 }
 function share(){
   const s=readFixed(join(root(),"share.json"));
-  if(!exact(s,["format","grantId","expiresAt","groups"])||s.format!=="pasteatlas.mcp-share.v1"||!uuid(s.grantId)
+  if(!exact(s,["format","grantId","expiresAt","groups","items"])||s.format!=="pasteatlas.mcp-share.v1"||!uuid(s.grantId)
     ||!Number.isSafeInteger(s.expiresAt)||s.expiresAt<=Date.now()||s.expiresAt>Date.now()+TTL
     ||!Array.isArray(s.groups)||s.groups.length>MAX_GROUPS
     ||!s.groups.every(g=>exact(g,["id","name"])&&uuid(g.id)&&name(g.name))
-    ||new Set(s.groups.map(g=>g.id)).size!==s.groups.length)throw Error("Unavailable");
+    ||new Set(s.groups.map(g=>g.id)).size!==s.groups.length
+    ||!Array.isArray(s.items)||s.items.length>MAX_ITEMS
+    ||!s.items.every(item=>exact(item,["id","groupId","text"])&&uuid(item.id)&&s.groups.some(g=>g.id===item.groupId)&&safeText(item.text))
+    ||new Set(s.items.map(item=>item.id)).size!==s.items.length)throw Error("Unavailable");
   return s;
 }
 const schema=(properties,required=Object.keys(properties))=>({type:"object",properties,required,additionalProperties:false});
 const str=(maxLength)=>({type:"string",minLength:1,maxLength});
 const fields = {
   list_shared_groups: ["Only metadata for current user-selected groups; no clipboard text or files.",schema({})],
+  list_shared_items: ["List only individual text entries reviewed and shared by the owner during the current grant; not live history.",schema({})],
+  search_shared_items: ["Search only reviewed shared entries by a literal case-insensitive substring, no regex.",schema({query:str(128)})],
+  draft_move_items: ["Propose moving only explicitly shared item IDs to a shared group; app independently revalidates and requires owner confirmation.",schema({itemIds:{type:"array",items:str(36),minItems:1,maxItems:8,uniqueItems:true},groupId:str(36)})],
   draft_create_group: ["Submit a new empty group proposal. Requires user review in PasteAtlas.",schema({name:str(32)})],
   draft_rename_group: ["Propose a new name for one shared group; never apply automatically.",schema({groupId:str(36),name:str(32)})],
   draft_category_rule: ["Propose a new regex rule targeting a shared group; app validates and owner reviews. No regex evaluation here.",schema({groupId:str(36),name:str(32),pattern:str(512)})],
@@ -59,6 +69,10 @@ const deny=id=>content(id,{message:"Access denied, no current share, invalid pro
 let phase="initial";
 function proposal(tool,a,s){
   const shared=id=>uuid(id)&&s.groups.some(g=>g.id===id);
+  if(tool==="draft_move_items"&&exact(a,["itemIds","groupId"])&&shared(a.groupId)&&Array.isArray(a.itemIds)
+    &&a.itemIds.length>=1&&a.itemIds.length<=MAX_ITEMS&&new Set(a.itemIds).size===a.itemIds.length
+    &&a.itemIds.every(id=>uuid(id)&&s.items.some(item=>item.id===id&&item.groupId!==a.groupId)))
+    return {kind:"moveItems",itemIds:a.itemIds,groupId:a.groupId};
   if(tool==="draft_create_group"&&exact(a,["name"])&&name(a.name))return {kind:"createGroup",name:a.name};
   if(tool==="draft_rename_group"&&exact(a,["groupId","name"])&&shared(a.groupId)&&name(a.name))return {kind:"renameGroup",groupId:a.groupId,name:a.name};
   if(tool==="draft_category_rule"&&exact(a,["groupId","name","pattern"])&&shared(a.groupId)&&name(a.name)&&bounded(a.pattern,512))return {kind:"categoryRule",groupId:a.groupId,name:a.name,pattern:a.pattern};
@@ -81,13 +95,19 @@ function handle(line){
     phase="negotiated";return result(id,{protocolVersion:VERSIONS.includes(params.protocolVersion)?params.protocolVersion:VERSIONS[0],capabilities:{tools:{listChanged:false}},serverInfo:{name:"pasteatlas-collaboration",version:"0.4.0"}});
   }
   if(phase!=="ready")return error(id,-32000,"MCP session not initialized");
-  if(method==="tools/list")return result(id,{tools:Object.entries(fields).map(([name,[description,inputSchema]])=>({name,description,inputSchema,annotations:{readOnlyHint:name==="list_shared_groups",destructiveHint:false,idempotentHint:name==="list_shared_groups",openWorldHint:false}}))});
+  if(method==="tools/list")return result(id,{tools:Object.entries(fields).map(([name,[description,inputSchema]])=>({name,description,inputSchema,annotations:{readOnlyHint:name.startsWith("list_")||name==="search_shared_items",destructiveHint:false,idempotentHint:name.startsWith("list_")||name==="search_shared_items",openWorldHint:false}}))});
   if(method!=="tools/call")return error(id,-32601,"Method not supported");
   if(!record(params)||!Object.hasOwn(fields,params.name))return error(id,-32602,"Unknown tool");
   const a=params.arguments??{};
   try{
     const s=share();
     if(params.name==="list_shared_groups")return exact(a,[])?content(id,s.groups):deny(id);
+    if(params.name==="list_shared_items")return exact(a,[])?content(id,s.items):deny(id);
+    if(params.name==="search_shared_items"){
+      if(!exact(a,["query"])||!bounded(a.query,128))return deny(id);
+      const query=a.query.toLowerCase();
+      return content(id,s.items.filter(item=>item.text.toLowerCase().includes(query)));
+    }
     const action=proposal(params.name,a,s);if(!action)return deny(id);
     // Recheck live consent, then create exclusive slot; stale grant is rejected by app on review.
     if(share().grantId!==s.grantId)return deny(id);

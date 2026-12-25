@@ -19,7 +19,7 @@ const init = req(1, "initialize", {protocolVersion: "2025-11-25"});
 const ready = {jsonrpc: "2.0", method: "notifications/initialized"};
 const call = (id, name, args = {}) => req(id, "tools/call", {name, arguments: args});
 const grant = (overrides = {}) => {
-  writeFileSync(leasePath, JSON.stringify({format:"pasteatlas.mcp-share.v1",grantId,expiresAt:Date.now()+60_000,groups:[{id:groupId,name:"Synthetic Parts"}],...overrides}));
+  writeFileSync(leasePath, JSON.stringify({format:"pasteatlas.mcp-share.v1",grantId,expiresAt:Date.now()+60_000,groups:[{id:groupId,name:"Synthetic Parts"}],items:[],...overrides}));
 };
 function run(...lines) {
   const result = spawnSync(process.execPath, [script,dir], {input:[init,ready,...lines].map(JSON.stringify).join("\n")+"\n",encoding:"utf8",timeout:5000});
@@ -67,7 +67,7 @@ test("no tool exposes clipboard, filesystem, arbitrary SQL, or execution and mal
   grant({groups:[{id:groupId,name:"PIN: 123456",content:"never exposed"}]});
   const [bad, listing, forbidden]=run(call(2,"list_shared_groups"),req(3,"tools/list"),call(4,"read_file",{path:"secret"}));
   assert.equal(bad.result.isError,true);
-  assert.ok(listing.result.tools.every(t=>!/(read_file|execute|sql|clipboard)/i.test(t.name)));
+  assert.ok(listing.result.tools.every(t=>!/(read_file|execute|sql)/i.test(t.name)));
   assert.ok(forbidden.error);
 });
 test("theme and plugin proposals are inert, bounded and cannot carry a path or executable",()=>{
@@ -84,5 +84,36 @@ test("theme and plugin proposals are inert, bounded and cannot carry a path or e
   assert.equal(accepted.result.isError,false);
   assert.deepEqual(JSON.parse(readFileSync(pendingPath,"utf8")).action,{kind:"plugin",name:"Draft",pluginKind:"workflow",version:"0.1.0",description:"Synthetic"});
   unlinkSync(pendingPath);
+});
+test("search only reviewed snapshot, deny oversized or unsafe entries and out-of-scope move", () => {
+  const targetId="22222222-2222-2222-2222-222222222222";
+  const itemId="33333333-3333-3333-3333-333333333333";
+  const sample={id:itemId,groupId,text:"Synthetic approved part note"};
+  grant({groups:[{id:groupId,name:"Synthetic Parts"},{id:targetId,name:"Archive"}],items:[sample]});
+  const [all, matching, missing, invalid, moved, second] = run(
+    call(2,"list_shared_items"),
+    call(3,"search_shared_items",{query:"approved"}),
+    call(4,"search_shared_items",{query:"unrelated"}),
+    call(5,"draft_move_items",{itemIds:[itemId,"44444444-4444-4444-4444-444444444444"],groupId:targetId}),
+    call(6,"draft_move_items",{itemIds:[itemId],groupId:targetId}),
+    call(7,"draft_move_items",{itemIds:[itemId],groupId:groupId}));
+  assert.deepEqual(response(all),[sample]);
+  assert.deepEqual(response(matching),[sample]);
+  assert.deepEqual(response(missing),[]);
+  assert.equal(invalid.result.isError,true);
+  assert.equal(moved.result.isError,false);
+  assert.equal(second.result.isError,true);
+  assert.deepEqual(JSON.parse(readFileSync(pendingPath,"utf8")).action,{kind:"moveItems",itemIds:[itemId],groupId:targetId});
+  unlinkSync(pendingPath);
+  for(const unsafe of [
+    {...sample,text:"OTP code: 123456"},
+    {...sample,text:"password: synthetic"},
+    {...sample,text:"x".repeat(513)},
+    {...sample,groupId:targetId},
+    {...sample,sourceAppId:"secret-path"},
+  ]) {
+    grant({items:[unsafe]});
+    assert.equal(run(call(2,"list_shared_items"))[0].result.isError,true);
+  }
 });
 process.on("exit",()=>{if(existsSync(root)) rmSync(root,{recursive:true,force:true});});

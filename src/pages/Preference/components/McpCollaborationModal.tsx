@@ -1,14 +1,17 @@
 import { confirm } from "@tauri-apps/plugin-dialog";
-import { Button, Input, Modal, Select, Typography } from "antd";
+import { Button, Checkbox, Input, Modal, Select, Typography } from "antd";
 import type { FC } from "react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   createClipboardGroup,
   listClipboardGroups,
-  type McpProposal,
+  type McpProposalReview,
+  type McpSharedItem,
   type McpShareSetup,
+  mcpApplyMove,
   mcpFinishProposal,
+  mcpPreviewItems,
   mcpPublishShare,
   mcpReadProposal,
   mcpRevokeShare,
@@ -31,7 +34,14 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
   const msg = (key: string) => t(`mcp.${key}`);
   const [selected, setSelected] = useState<string[]>([]);
   const [setup, setSetup] = useState<McpShareSetup>();
-  const [proposal, setProposal] = useState<McpProposal | null>(null);
+  const [review, setReview] = useState<McpProposalReview | null>(null);
+  const proposal = review?.proposal;
+  const [candidateGroup, setCandidateGroup] = useState<string>();
+  const [candidates, setCandidates] = useState<McpSharedItem[]>([]);
+  const [checked, setChecked] = useState<string[]>([]);
+  const chosen = candidates.filter(
+    (item) => checked.includes(item.id) && selected.includes(item.groupId),
+  );
   const [sample, setSample] = useState("");
   const [preview, setPreview] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -51,30 +61,37 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
 
   const grant = () =>
     run(async () => {
-      const names = groups
+      const expectedGroups = groups
         .filter((g) => selected.includes(g.id))
-        .map((g) => g.name);
+        .map((g) => ({ id: g.id, name: g.name }));
+      const names = expectedGroups.map((g) => g.name);
+      const exactItems = chosen.map((item) => item.text).join("\n---\n");
       if (
-        !(await confirm(`${msg("grantWarning")}\n${names.join("\n")}`, {
-          kind: "warning",
-          title: msg("title"),
-        }))
+        !(await confirm(
+          `${msg("grantWarning")}\n${names.join("\n")}\n${exactItems}`,
+          {
+            kind: "warning",
+            title: msg("title"),
+          },
+        ))
       )
         return;
-      setSetup(await mcpPublishShare(selected));
-      setProposal(null);
+      setSetup(await mcpPublishShare(expectedGroups, chosen));
+      setReview(null);
       setStatus(msg("granted"));
     });
   const revoke = () =>
     run(async () => {
       await mcpRevokeShare();
       setSetup(undefined);
-      setProposal(null);
+      setCandidates([]);
+      setChecked([]);
+      setReview(null);
       setStatus(msg("revoked"));
     });
   const refresh = () =>
     run(async () => {
-      setProposal(await mcpReadProposal());
+      setReview(await mcpReadProposal());
       setPreview(undefined);
       setStatus(msg("review"));
     });
@@ -86,7 +103,9 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
       : undefined;
   const canApply =
     action?.kind === "createGroup" ||
-    ((action?.kind === "renameGroup" || action?.kind === "categoryRule") &&
+    ((action?.kind === "renameGroup" ||
+      action?.kind === "categoryRule" ||
+      action?.kind === "moveItems") &&
       !!target);
   const rule =
     action?.kind === "categoryRule"
@@ -109,18 +128,26 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
     run(async () => {
       if (!proposal) return;
       await mcpFinishProposal(proposal);
-      setProposal(null);
+      setReview(null);
       setStatus(msg("dismissed"));
     });
 
   const apply = () =>
     run(async () => {
       if (!proposal || !action || !canApply) return;
-      const review = JSON.stringify(action, null, 2);
+      const detail =
+        action.kind === "moveItems"
+          ? (review?.items ?? [])
+              .map(
+                (item) =>
+                  `${groups.find((g) => g.id === item.groupId)?.name ?? item.groupId} → ${target?.name ?? action.groupId}\n${item.text}`,
+              )
+              .join("\n---\n")
+          : JSON.stringify(action, null, 2);
       // Native dialog is deliberately separate from any custom CSS preview.
       if (
         !(await confirm(
-          `${msg("applyWarning")}\n${target?.name ?? ""}\n${review}`,
+          `${msg("applyWarning")}\n${target?.name ?? ""}\n${detail}`,
           { kind: "warning", title: msg("title") },
         ))
       )
@@ -144,9 +171,18 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
         setStatus(msg("ruleLimit"));
         return;
       }
+      // Native transaction revalidates all moved items and consumes the exact proposal.
+      if (action.kind === "moveItems") {
+        await mcpApplyMove(proposal);
+        setSetup(undefined);
+        setReview(null);
+        setStatus(msg("applied"));
+        onChanged();
+        return;
+      }
       // Consumption compares the exact approved proposal, rechecks consent and removes it.
       await mcpFinishProposal(proposal);
-      setProposal(null);
+      setReview(null);
       if (action.kind === "createGroup") {
         await createClipboardGroup({
           icon: "i-lets-icons:folder",
@@ -198,13 +234,77 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
           disabled={busy}
           maxCount={32}
           mode="multiple"
-          onChange={setSelected}
+          onChange={(ids) => {
+            setSelected(ids);
+            if (candidateGroup && !ids.includes(candidateGroup)) {
+              setCandidateGroup(undefined);
+              setCandidates([]);
+              setChecked([]);
+            }
+          }}
           options={groups
             .filter((g) => !g.isHidden)
             .map((g) => ({ label: g.name, value: g.id }))}
           placeholder={msg("select")}
           value={selected}
         />
+        {selected.length > 0 && (
+          <div className="flex flex-col gap-2 rounded-2 border border-ant-border p-2">
+            <Typography.Text type="secondary">
+              {msg("candidateNotice")}
+            </Typography.Text>
+            <Select
+              disabled={busy}
+              onChange={(id) => {
+                setCandidateGroup(id);
+                setCandidates([]);
+                setChecked([]);
+              }}
+              options={groups
+                .filter((g) => selected.includes(g.id))
+                .map((g) => ({ label: g.name, value: g.id }))}
+              placeholder={msg("candidateGroup")}
+              value={candidateGroup}
+            />
+            <Button
+              disabled={busy || !candidateGroup}
+              onClick={() =>
+                run(async () => {
+                  if (!candidateGroup) return;
+                  setCandidates(await mcpPreviewItems(candidateGroup));
+                  setChecked([]);
+                })
+              }
+            >
+              {msg("loadCandidates")}
+            </Button>
+            <div className="flex max-h-40 flex-col gap-2 overflow-auto">
+              {candidates.map((item) => (
+                <Checkbox
+                  checked={checked.includes(item.id)}
+                  disabled={
+                    busy || (!checked.includes(item.id) && checked.length >= 8)
+                  }
+                  key={item.id}
+                  onChange={(e) =>
+                    setChecked((current) =>
+                      e.target.checked
+                        ? [...current, item.id]
+                        : current.filter((id) => id !== item.id),
+                    )
+                  }
+                >
+                  <span className="whitespace-pre-wrap break-all">
+                    {item.text}
+                  </span>
+                </Checkbox>
+              ))}
+            </div>
+            <Typography.Text>
+              {msg("chosen")} {chosen.length}/8
+            </Typography.Text>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} onClick={grant} type="primary">
             {msg("grant")}
@@ -235,6 +335,20 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
           <div className="flex flex-col gap-2 rounded-2 border border-ant-border p-3">
             <Typography.Text strong>{msg("review")}</Typography.Text>
             {target && <Typography.Text>{target.name}</Typography.Text>}
+            {action?.kind === "moveItems" &&
+              review?.items.map((item) => (
+                <div
+                  className="rounded-1 border border-ant-border p-2"
+                  key={item.id}
+                >
+                  <Typography.Text strong>
+                    {groups.find((g) => g.id === item.groupId)?.name ??
+                      item.groupId}{" "}
+                    → {target?.name}
+                  </Typography.Text>
+                  <p className="whitespace-pre-wrap break-all">{item.text}</p>
+                </div>
+              ))}
             <Input.TextArea
               autoSize={{ maxRows: 8, minRows: 3 }}
               readOnly
