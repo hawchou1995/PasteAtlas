@@ -467,6 +467,13 @@ async fn apply_shared_moves(
     Ok(())
 }
 
+fn consume_move_grant(root: &Path) -> Result<()> {
+    // Remove the share first. Any pending-file cleanup failure leaves no grant
+    // for the helper or native commands to reuse.
+    fs::remove_file(root.join(SHARE)).map_err(|_| denied())?;
+    remove_slot(&root.join(PENDING))
+}
+
 /// Native review UI calls only after an explicit native confirmation dialog.
 #[tauri::command]
 pub async fn mcp_apply_move(
@@ -479,14 +486,11 @@ pub async fn mcp_apply_move(
     validate_proposal(&p, &share, now())?;
     if p != expected { return Err(denied()); }
     let Action::MoveItems { item_ids, group_id } = &p.action else { return Err(denied()); };
-    remove_slot(&root.join(PENDING))?;
-    apply_shared_moves(&db.pool().await, &share, item_ids, group_id, &excluded_sources(&app)).await?;
-    // After a successful move the reviewed snapshot is stale; require a fresh grant.
-    if read_fixed::<Share>(&root.join(SHARE)).is_ok_and(|current| current.grant_id == share.grant_id) {
-        remove_slot(&root.join(SHARE))?;
-        remove_slot(&root.join(PENDING))?;
-    }
-    Ok(())
+    // The reviewed snapshot is single-use for moves. Revoke before the database
+    // transaction, so cleanup errors cannot misreport an already committed move.
+    // A stale or failed move also requires a fresh share.
+    consume_move_grant(&root)?;
+    apply_shared_moves(&db.pool().await, &share, item_ids, group_id, &excluded_sources(&app)).await
 }
 #[tauri::command]
 pub fn mcp_revoke_share(app: AppHandle, window: WebviewWindow) -> Result<()> {
@@ -561,6 +565,23 @@ mod tests {
         assert!(!safe_source("test.editor", "Synthetic editor", &["TEST.EDITOR".into()]));
         assert!(!safe_source("", "", &[]));
         assert!(safe_source("test.editor", "Synthetic editor", &[]));
+    }
+
+    #[test]
+    fn move_grant_is_consumed_even_when_pending_cleanup_fails() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join(SHARE), b"synthetic grant").unwrap();
+        // A directory cannot be removed by remove_file, simulating cleanup failure.
+        fs::create_dir(root.path().join(PENDING)).unwrap();
+        assert!(consume_move_grant(root.path()).is_err());
+        assert!(!root.path().join(SHARE).exists());
+        fs::remove_dir(root.path().join(PENDING)).unwrap();
+        fs::write(root.path().join(SHARE), b"synthetic grant").unwrap();
+        fs::write(root.path().join(PENDING), b"synthetic proposal").unwrap();
+        assert!(consume_move_grant(root.path()).is_ok());
+        assert!(!root.path().join(SHARE).exists());
+        assert!(!root.path().join(PENDING).exists());
+        assert!(consume_move_grant(root.path()).is_err());
     }
 
     #[tokio::test]
