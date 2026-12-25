@@ -26,22 +26,69 @@ mod tray;
 mod update;
 mod window;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use anyhow::Context;
 
 use tauri::{Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-#[derive(Default)]
-struct StartupReady {
-    ready: AtomicBool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartupStatus {
+    Pending,
+    Ready,
+    Failed,
+}
+
+struct StartupReady(tokio::sync::watch::Sender<StartupStatus>);
+
+impl Default for StartupReady {
+    fn default() -> Self {
+        Self(tokio::sync::watch::channel(StartupStatus::Pending).0)
+    }
 }
 
 fn startup_ready(app: &tauri::AppHandle) -> bool {
     app.try_state::<StartupReady>()
-        .map(|state| state.ready.load(Ordering::Acquire))
+        .map(|state| *state.inner().0.borrow() == StartupStatus::Ready)
         .unwrap_or(false)
+}
+
+async fn await_startup_ready(app: &tauri::AppHandle) -> bool {
+    let Some(state) = app.try_state::<StartupReady>() else {
+        return false;
+    };
+    await_startup_status(state.inner().0.subscribe()).await
+}
+
+async fn await_startup_status(mut status: tokio::sync::watch::Receiver<StartupStatus>) -> bool {
+    let ready = status.wait_for(|status| *status != StartupStatus::Pending).await;
+    ready.map(|status| *status == StartupStatus::Ready).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn activation_waits_for_successful_startup() {
+        let state = StartupReady::default();
+        let pending = tokio::spawn(await_startup_status(state.0.subscribe()));
+        tokio::task::yield_now().await;
+        assert!(!pending.is_finished());
+        state.0.send_replace(StartupStatus::Ready);
+        assert!(pending.await.unwrap());
+        assert!(await_startup_status(state.0.subscribe()).await);
+    }
+
+    #[tokio::test]
+    async fn activation_is_suppressed_for_failed_startup() {
+        let state = StartupReady::default();
+        let pending = tokio::spawn(await_startup_status(state.0.subscribe()));
+        tokio::task::yield_now().await;
+        assert!(!pending.is_finished());
+        state.0.send_replace(StartupStatus::Failed);
+        assert!(!pending.await.unwrap());
+        assert!(!await_startup_status(state.0.subscribe()).await);
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -83,8 +130,9 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     static ACTIVATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
                     let _guard = ACTIVATION.lock().await;
-                    if !startup_ready(&app) {
-                        // A storage-preflight failure has no initialized application windows/state.
+                    if !await_startup_ready(&app).await {
+                        // Do not drop normal launches racing setup; only discard failed startup.
+                        log::info!("single-instance activation suppressed: startup failed");
                         return;
                     }
                     let result = if let Some(path) = backup::backup_path_from_args(&argv) {
@@ -248,6 +296,7 @@ pub fn run() {
             // storage pointer before initializing any settings, database, watcher or UI.
             if let Err(err) = core::paths::app_data_dir(&handle) {
                 log::error!("storage startup preflight failed: {err:?}");
+                handle.state::<StartupReady>().inner().0.send_replace(StartupStatus::Failed);
                 let exit_handle = handle.clone();
                 handle.dialog()
                     .message(format!(
@@ -309,7 +358,11 @@ pub fn run() {
             let clipboard_config = handle.config().app.windows.iter()
                 .find(|config| config.label == window::CLIPBOARD_WINDOW_LABEL)
                 .context("clipboard window configuration missing")?;
-            tauri::WebviewWindowBuilder::from_config(&handle, clipboard_config)?.build()?;
+            tauri::WebviewWindowBuilder::from_config(&handle, clipboard_config)?
+                .build().map_err(|err| {
+                    log::error!("clipboard window creation failed: {err:?}");
+                    err
+                })?;
 
             if let Err(err) = tray::init(&handle, &settings) {
                 log::error!("tray initialization failed: {err:?}");
@@ -326,7 +379,8 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             menu::context_window::init(&handle);
 
-            handle.state::<StartupReady>().ready.store(true, Ordering::Release);
+            handle.state::<StartupReady>().inner().0.send_replace(StartupStatus::Ready);
+            log::info!("application startup ready");
 
             if !settings.onboarding.completed {
                 if let Err(err) = window::open_onboarding(&handle) {

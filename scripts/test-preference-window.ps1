@@ -89,6 +89,11 @@ try {
         & powershell.exe -NoLogo -NoProfile -NonInteractive -File "$PSScriptRoot/test-paddle-plugin-preference.ps1" -WindowHandle ($hwnd.ToInt64()) -AppProcessId $main.Id -PackPath $pack
         if($LASTEXITCODE -ne 0){throw 'Paddle preference UI smoke failed'}
     }
+} catch {
+    $main.Refresh()
+    Write-Host "Preference smoke failed. App PID=$($main.Id), exited=$($main.HasExited)"
+    Get-ChildItem -LiteralPath $profileRoot -Filter '*.log' -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 100 }
+    throw
 } finally {
     $main.Refresh()
     if (!$main.HasExited) { Stop-Process -Id $main.Id -Force; $main.WaitForExit() }

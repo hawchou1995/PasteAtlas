@@ -32,7 +32,7 @@ function Install-Artifact([string]$directory,[string]$version) {
     $entries=@(Get-Install)
     if ($entries.Count -ne 1 -or $entries[0].DisplayVersion -ne $version) { throw "Expected installed version $version" }
     $installDir=([string]$entries[0].InstallLocation).Trim().Trim('"')
-    if ($installDir -notmatch '^[A-Za-z]:\' -or $installDir.Contains('"')) { throw 'Invalid installer path' }
+    if ((![IO.Path]::IsPathFullyQualified($installDir) -or $installDir -notmatch '^[A-Za-z]:') -or $installDir.Contains('"')) { throw 'Invalid installer path' }
     return (Resolve-Path -LiteralPath (Join-Path $installDir 'PasteAtlas.exe')).Path
 }
 function Write-Pointer([string]$directory) {
@@ -63,11 +63,11 @@ function Wait-Until([scriptblock]$predicate,[string]$failure){
 function Stop-Fixture($process){
     if($null -ne $process){$process.Refresh(); if(!$process.HasExited){Stop-Process -Id $process.Id -Force; $process.WaitForExit()}}
 }
-function Start-Ready([string]$exe){
+function Start-Ready([string]$exe,[switch]$Candidate){
     $before=Log-Snapshot
     $p=Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
     try {
-        Wait-Until { $p.Refresh(); if($p.HasExited){throw "Application exited $($p.ExitCode)"}; (New-Log $before).Contains('clipboard watcher started') } 'App did not start clipboard watcher'
+        Wait-Until { $p.Refresh(); if($p.HasExited){throw "Application exited $($p.ExitCode)"}; (New-Log $before).Contains('clipboard watcher started') -and (!$Candidate -or (New-Log $before).Contains('application startup ready')) } 'App did not start clipboard watcher'
         return $p
     } catch { Stop-Fixture $p; throw }
 }
@@ -132,7 +132,7 @@ try {
 
     $version=(Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version
     $newExe=Install-Artifact $CandidateDirectory $version
-    $main=Start-Ready $newExe
+    $main=Start-Ready $newExe -Candidate
     Stop-Fixture $main; $main=$null
     Assert-NoFallback $originalPointer
     $upgraded=Join-Path $scratch 'upgraded.json'
@@ -165,7 +165,7 @@ try {
     if(!(Resolve-Path -LiteralPath $offline).Path.StartsWith($scratchResolved + '\',[StringComparison]::OrdinalIgnoreCase)){throw 'Offline root escaped scratch'}
     Move-Item -LiteralPath $offline -Destination $custom
 
-    $main=Start-Ready $newExe
+    $main=Start-Ready $newExe -Candidate
     Stop-Fixture $main; $main=$null
     Assert-NoFallback $originalPointer
     $recovered=Join-Path $scratch 'recovered.json'
@@ -192,6 +192,11 @@ try {
         ConvertTo-Json | Set-Content -LiteralPath 'storage-recovery-report/report.json' -Encoding utf8NoBOM
     foreach($report in @($seed,$upgraded,$offlineSnapshot,$recovered,$rolledBack)){Copy-Item -LiteralPath $report -Destination 'storage-recovery-report'}
     Write-Host 'PASS actual 0.5.2 -> candidate upgrade, storage outage, recovery, closed baseline backup rollback.'
+} catch {
+    New-Item -ItemType Directory -Path 'storage-recovery-report' -Force | Out-Null
+    (Log-Snapshot).Values | Set-Content -LiteralPath 'storage-recovery-report/guest-logs.txt' -Encoding utf8NoBOM
+    Write-Host (($_ | Out-String).Trim())
+    throw
 } finally {
     Stop-Fixture $secondary
     Stop-Fixture $main
