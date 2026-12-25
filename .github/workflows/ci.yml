@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      image_selection_ui:
+        description: "Browser fixture for image selection with mocked IPC in hosted guest"
+        type: boolean
+        default: false
       paddle_ui:
         description: "Verify actual Preferences install and uninstall using the pinned candidate installer"
         type: boolean
@@ -30,7 +34,7 @@ permissions:
   actions: read
 jobs:
   shared-core-contract:
-    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui }}
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -43,7 +47,7 @@ jobs:
           path: crates/paste-core/Cargo.lock
           if-no-files-found: error
   windows:
-    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui }}
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui && !inputs.image_selection_ui }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -261,4 +265,28 @@ jobs:
             integrations/ocr-paddle/guest-document-*.png
             integrations/ocr-paddle/guest-document-report.json
             integrations/ocr-paddle/paste3000-ocr-*.zip
+          if-no-files-found: warn
+
+  image-selection-browser-fixture:
+    if: ${{ github.event_name == 'pull_request' || inputs.image_selection_ui }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install -g pnpm@10.33.1
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install test-only browser dependency in guest scratch
+        run: |
+          npm install --prefix "$RUNNER_TEMP/paste3000-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          node "$RUNNER_TEMP/paste3000-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/paste3000-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - run: node scripts/test-image-selection-ui.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Paste3000-image-selection-web-fixture
+          path: image-selection-qa/
           if-no-files-found: warn

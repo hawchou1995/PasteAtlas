@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { createServer } from "vite";
+
+// Script is only run on disposable hosted CI; no real application/clipboard.
+if (
+  process.env.GITHUB_ACTIONS !== "true" ||
+  process.env.RUNNER_ENVIRONMENT !== "github-hosted"
+)
+  throw new Error("Hosted CI guest required");
+const { chromium } = await import(
+  pathToFileURL(process.env.PLAYWRIGHT_MODULE).href
+);
+const out = resolve("image-selection-qa");
+await mkdir(out, { recursive: true });
+const server = await createServer({
+  server: { host: "127.0.0.1", port: 0, strictPort: false },
+});
+await server.listen();
+const address = server.httpServer.address();
+const browser = await chromium.launch({ headless: true });
+const results = [];
+const synthetic =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240"><rect width="600" height="240" fill="#f0efea"/><text x="40" y="56" font-family="sans-serif" font-size="32" textLength="150" lengthAdjust="spacingAndGlyphs">ABC</text><text x="40" y="126" font-size="32" textLength="150" lengthAdjust="spacingAndGlyphs">\u4e2d\u6587\u7532</text></svg>';
+try {
+  for (const variant of [
+    { dpi: 1, height: 720, name: "compact-light", theme: "light", width: 360 },
+    { dpi: 2, height: 540, name: "wide-dark-dpi2", theme: "dark", width: 780 },
+  ]) {
+    const context = await browser.newContext({
+      deviceScaleFactor: variant.dpi,
+      viewport: { height: variant.height, width: variant.width },
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("http://asset.localhost/**", (route) =>
+      route.fulfill({ body: synthetic, contentType: "image/svg+xml" }),
+    );
+    await page.goto(
+      `http://127.0.0.1:${address.port}/scripts/image-selection-fixture/index.html?theme=${variant.theme}`,
+    );
+    await page.getByRole("button", { name: "Open fixture" }).click();
+    const svg = page.locator('svg[aria-label="Select text on image"]');
+    await page.getByRole("button", { name: "Select all" }).waitFor();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("button")].some(
+        (b) => b.textContent.trim() === "Select all" && !b.disabled,
+      ),
+    );
+    const box = await svg.boundingBox();
+    assert.ok(box && box.width > 100 && box.height > 0);
+    const point = (x, y) => ({
+      x: box.x + (x * box.width) / 600,
+      y: box.y + (y * box.height) / 240,
+    });
+    const start = point(90, 46),
+      end = point(140, 116);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 6 });
+    await page.mouse.up();
+    const copy = page.getByRole("button", { exact: true, name: "Copy" });
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("button")].some(
+        (b) => b.textContent.trim() === "Copy" && !b.disabled,
+      ),
+    );
+    await copy.click();
+    await page.waitForFunction(
+      () => window.imageSelectionFixture.copy === "BC\n\u4e2d\u6587",
+    );
+    await page.getByRole("button", { exact: true, name: "Highlight" }).click();
+    assert.equal(await svg.locator('rect[fill="#E8C746"]').count(), 2);
+    await page.getByRole("button", { exact: true, name: "Underline" }).click();
+    assert.equal(await svg.locator("line").count(), 2);
+    await page.getByRole("button", { exact: true, name: "Wavy line" }).click();
+    assert.equal(await svg.locator("polyline").count(), 2);
+    await page.getByRole("button", { exact: true, name: "Undo mark" }).click();
+    assert.equal(await svg.locator("polyline").count(), 0);
+    assert.equal(await svg.locator("line").count(), 2);
+    await page.screenshot({ path: resolve(out, `${variant.name}.png`) });
+    await page.getByRole("button", { exact: true, name: "Zoom in" }).click();
+    const larger = await svg.boundingBox();
+    assert.ok(larger.width > box.width * 1.3);
+    await page
+      .getByRole("button", { exact: true, name: "Clear marks" })
+      .click();
+    assert.equal(
+      await svg.locator('rect[fill="#E8C746"],line,polyline').count(),
+      0,
+    );
+    await page.getByRole("button", { exact: true, name: "Select all" }).click();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("button")].some(
+        (b) => b.textContent.trim() === "Copy" && !b.disabled,
+      ),
+    );
+    await copy.click();
+    await page.waitForFunction(
+      () => window.imageSelectionFixture.copy === "ABC\n\u4e2d\u6587\u7532",
+    );
+    await page.evaluate(() => {
+      window.imageSelectionFixture.expired = true;
+    });
+    await copy.click();
+    await page
+      .getByText("Could not open image text selection.", { exact: false })
+      .waitFor();
+    await page
+      .getByRole("button", { exact: true, name: "Recognize again" })
+      .click();
+    await page.waitForFunction(
+      () => window.imageSelectionFixture.sessions === 2,
+    );
+    await page.getByRole("button", { exact: true, name: "Close" }).click();
+    await page.waitForFunction(() => window.imageSelectionFixture.closed >= 2);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(
+      await page.evaluate(() => window.imageSelectionFixture.unexpected),
+      [],
+    );
+    results.push({
+      ...variant,
+      passed: true,
+      scope:
+        "actual React dialog, mocked IPC and synthetic image; not native OCR or Windows clipboard",
+    });
+    await context.close();
+  }
+} finally {
+  await browser.close();
+  await server.close();
+  await writeFile(
+    resolve(out, "results.json"),
+    JSON.stringify(results, null, 2),
+  );
+}
+process.stdout.write(`${JSON.stringify(results)}\n`);
