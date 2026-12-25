@@ -2,7 +2,7 @@
 
 This optional, local stdio MCP feature complements the explicit one-item
 handoff. It is off by default. Open Preferences → Group management → Agent
-collaboration, choose only group names you intend to share, optionally load safe text candidates
+collaboration, choose only group names you intend to share, optionally load safe plain-text or saved OCR-text candidates
 from one selected group, check individual entries, and confirm the exact
 ten-minute grant in the native dialog. Copy the displayed configuration to a
 trusted local MCP client. Node.js 20+ is required, without npm dependencies.
@@ -16,10 +16,14 @@ While the grant is active, the agent can:
 - list_shared_items and search_shared_items: query the explicitly reviewed,
   immutable shared-text snapshot, not live clipboard history. Limit eight
   individual entries of 512 UTF-8 bytes; search is a bounded literal substring.
-- draft_move_items: propose moving one to eight reviewed items to a selected
+  Each result has kind `text` or `imageOcr`. OCR entries must already be recognized
+  and saved while OCR is enabled. Only reviewed text is shared, never the image,
+  its path, hash, or raw bytes.
+- draft_move_items: propose moving one to eight reviewed plain-text items to a selected
   group. Native application rechecks current group and text, source exclusions,
   and privacy status in one transaction. Any stale item rolls back the batch.
-  Successful moves revoke the now-stale grant and require a new explicit grant.
+  Move attempts consume the grant before the transaction; a fresh grant is required.
+  OCR images are not eligible for move proposals.
 - draft_create_group, draft_rename_group: propose creating an empty group or
   renaming a shared group.
 - draft_category_rule: submit a regex rule draft targeting a shared group.
@@ -39,7 +43,9 @@ the queue. Rejecting the native dialog makes no change. A failed or invalid
 queued proposal can be cleared by revoking and creating a fresh grant.
 
 Revoke access in the app at any time. The helper rechecks the grant file on
-every tool call, including in an already-running MCP session. Grant expiration
+every tool call, including in an already-running MCP session. Disabling OCR or
+image capture, changing source filters, or replacing/resetting settings revokes
+the shared snapshot before the setting takes effect. Grant expiration
 is also enforced on both ends. Normal exit/startup removes session grants, and the running app cleans expired
 grants. A forced termination may leave the local snapshot until the next startup,
 but the helper refuses it after at most ten minutes. The session directory lives
@@ -55,7 +61,7 @@ after an agent receives results; a cloud model or client may retain them.
 This is a safe collaboration foundation, not unrestricted clipboard access:
 no unrestricted history search, full clipboard snapshots, file/image reading,
 deletion, arbitrary writes, arbitrary CSS execution, or executable plugins are provided.
-Only plain text from a known allowed source, a visible selected group, and
+Only plain text or saved OCR text from a known allowed source, a visible selected group, and
 non-sensitive entries can be reviewed. Known password managers, excluded/unknown
 sources, secret-shaped text, OTP-like numbers and deceptive control characters
 are refused. The current database schema has no locked/vault flag; any future

@@ -142,7 +142,7 @@ fn layout(words: &[Word]) -> String {
     }).collect::<Vec<_>>().join("\n")
 }
 
-fn safe_text(text: &str) -> bool {
+pub(crate) fn safe_text(text: &str) -> bool {
     if text.trim().is_empty() || text.len() > MAX_TEXT { return false; }
     let lower = text.to_lowercase();
     let joined: String = text.chars().filter(|c| !c.is_whitespace()).collect();

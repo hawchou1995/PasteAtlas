@@ -25,6 +25,7 @@ const FILENAME: &str = "settings.json";
 pub struct SettingsStore {
     path: RwLock<PathBuf>,
     current: RwLock<SettingsSnapshot>,
+    mcp_root: Option<PathBuf>,
 }
 
 struct SettingsSnapshot {
@@ -73,6 +74,7 @@ impl SettingsStore {
         Ok(Self {
             path: RwLock::new(path),
             current: RwLock::new(SettingsSnapshot::loaded(current)),
+            mcp_root: Some(crate::commands::session_root(app)?),
         })
     }
 
@@ -82,6 +84,19 @@ impl SettingsStore {
             .expect("settings poisoned")
             .settings
             .clone()
+    }
+
+    /// Hold a stable settings snapshot while publishing an expressly approved local share.
+    pub(crate) fn with_current<T>(&self, f: impl FnOnce(&Settings) -> Result<T>) -> Result<T> {
+        let guard = self.current.read().expect("settings poisoned");
+        f(&guard.settings)
+    }
+
+    fn revoke_mcp(&self) -> Result<()> {
+        if let Some(root) = &self.mcp_root {
+            crate::commands::revoke_share_at(root)?;
+        }
+        Ok(())
     }
 
     pub fn category_rules(&self) -> Arc<CompiledRules> {
@@ -97,8 +112,10 @@ impl SettingsStore {
         let next = default_settings_with_system_locale();
 
         let path = self.path();
+        let mut guard = self.current.write().expect("settings poisoned");
+        self.revoke_mcp()?;
         write_atomic(&path, &next)?;
-        *self.current.write().expect("settings poisoned") = SettingsSnapshot::loaded(next.clone());
+        *guard = SettingsSnapshot::loaded(next.clone());
         Ok(next)
     }
 
@@ -128,6 +145,14 @@ impl SettingsStore {
         };
 
         let path = self.path();
+        // Revoke before committing privacy changes. If cleanup fails, do not report
+        // a successful disable while old approved data remains reachable.
+        if guard.settings.clipboard.capture.image != next.clipboard.capture.image
+            || guard.settings.clipboard.capture.image_ocr != next.clipboard.capture.image_ocr
+            || guard.settings.clipboard.filters != next.clipboard.filters
+        {
+            self.revoke_mcp()?;
+        }
         write_atomic(&path, &next)?;
         if let Some(rules) = compiled {
             guard.rules = Arc::new(rules);
@@ -147,8 +172,10 @@ impl SettingsStore {
         let rules = Arc::new(CompiledRules::compile(&next.clipboard.category_rules)?);
 
         let path = self.path();
+        let mut guard = self.current.write().expect("settings poisoned");
+        self.revoke_mcp()?;
         write_atomic(&path, &next)?;
-        *self.current.write().expect("settings poisoned") = SettingsSnapshot {
+        *guard = SettingsSnapshot {
             settings: next.clone(),
             rules,
         };
@@ -169,8 +196,10 @@ impl SettingsStore {
             }
         };
 
+        let mut guard = self.current.write().expect("settings poisoned");
+        self.revoke_mcp()?;
         *self.path.write().expect("settings path poisoned") = path;
-        *self.current.write().expect("settings poisoned") = SettingsSnapshot::loaded(current.clone());
+        *guard = SettingsSnapshot::loaded(current.clone());
         Ok(current)
     }
 
@@ -315,6 +344,7 @@ mod tests {
         let store = SettingsStore {
             path: RwLock::new(path.clone()),
             current: RwLock::new(SettingsSnapshot::loaded(settings)),
+            mcp_root: None,
         };
         let initial_rules = store.category_rules();
         let rule = serde_json::json!({
@@ -333,6 +363,25 @@ mod tests {
         assert!(store.update(serde_json::json!({"clipboard": {"categoryRules": [invalid]}})).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), saved);
         assert!(Arc::ptr_eq(&next_rules, &store.category_rules()));
+    }
+
+    #[test]
+    fn disabling_ocr_revokes_current_local_share_before_settings_commit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("mcp-collaboration");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("share.json"), b"synthetic grant").unwrap();
+        fs::write(root.join("proposal.json"), b"synthetic proposal").unwrap();
+        let store = SettingsStore {
+            path: RwLock::new(tmp.path().join("settings.json")),
+            current: RwLock::new(SettingsSnapshot::loaded(Settings::default())),
+            mcp_root: Some(root.clone()),
+        };
+        assert!(store.snapshot().clipboard.capture.image_ocr);
+        let next = store.update(serde_json::json!({"clipboard":{"capture":{"imageOcr":false}}})).unwrap();
+        assert!(!next.clipboard.capture.image_ocr);
+        assert!(!root.join("share.json").exists());
+        assert!(!root.join("proposal.json").exists());
     }
 
     #[test]

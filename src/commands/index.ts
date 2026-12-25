@@ -586,7 +586,14 @@ export interface McpProposal {
 export interface McpSharedItem {
   id: string;
   groupId: string;
+  kind: "text" | "imageOcr";
   text: string;
+}
+
+export interface McpReviewedItem {
+  item: McpSharedItem;
+  contentHash: string;
+  sourceId: string;
 }
 
 export interface McpProposalReview {
@@ -595,7 +602,7 @@ export interface McpProposalReview {
 }
 
 export const mcpPreviewItems = (groupId: string) =>
-  call<McpSharedItem[]>(
+  call<McpReviewedItem[]>(
     TAURI_COMMAND.MCP_PREVIEW_ITEMS,
     "commands:labels.mcpCollaboration",
     { groupId },
@@ -614,7 +621,7 @@ export interface McpShareSetup {
 
 export const mcpPublishShare = (
   expectedGroups: { id: string; name: string }[],
-  items: McpSharedItem[],
+  items: McpReviewedItem[],
 ) =>
   call<McpShareSetup>(
     TAURI_COMMAND.MCP_PUBLISH_SHARE,

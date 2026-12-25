@@ -7,7 +7,7 @@ import {
   createClipboardGroup,
   listClipboardGroups,
   type McpProposalReview,
-  type McpSharedItem,
+  type McpReviewedItem,
   type McpShareSetup,
   mcpApplyMove,
   mcpFinishProposal,
@@ -44,10 +44,10 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
   const [review, setReview] = useState<McpProposalReview | null>(null);
   const proposal = review?.proposal;
   const [candidateGroup, setCandidateGroup] = useState<string>();
-  const [candidates, setCandidates] = useState<McpSharedItem[]>([]);
+  const [candidates, setCandidates] = useState<McpReviewedItem[]>([]);
   const [checked, setChecked] = useState<string[]>([]);
   const chosen = candidates.filter(
-    (item) => checked.includes(item.id) && selected.includes(item.groupId),
+    ({ item }) => checked.includes(item.id) && selected.includes(item.groupId),
   );
   const [sample, setSample] = useState("");
   const [preview, setPreview] = useState<string>();
@@ -75,7 +75,9 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
         .filter((g) => selected.includes(g.id))
         .map((g) => ({ id: g.id, name: g.name }));
       const names = expectedGroups.map((g) => g.name);
-      const exactItems = chosen.map((item) => item.text).join("\n---\n");
+      const exactItems = chosen
+        .map(({ item }) => `[${msg(item.kind)}] ${item.text}`)
+        .join("\n---\n");
       if (
         !(await confirm(
           `${msg("grantWarning")}\n${names.join("\n")}\n${exactItems}`,
@@ -319,7 +321,7 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
               {msg("loadCandidates")}
             </Button>
             <div className="flex max-h-40 flex-col gap-2 overflow-auto">
-              {candidates.map((item) => (
+              {candidates.map(({ item }) => (
                 <Checkbox
                   checked={checked.includes(item.id)}
                   disabled={
@@ -335,7 +337,7 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
                   }
                 >
                   <span className="whitespace-pre-wrap break-all">
-                    {item.text}
+                    [{msg(item.kind)}] {item.text}
                   </span>
                 </Checkbox>
               ))}

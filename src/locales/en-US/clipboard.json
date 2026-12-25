@@ -80,7 +80,7 @@
     "apply": "Confirm and apply",
     "applyWarning": "Apply the exact reviewed proposal? The listed group, item, or rule will change; new rules affect only future non-sensitive captures.",
     "candidateGroup": "Select one shared group to review entries",
-    "candidateNotice": "Optional: load up to 20 conservative plain-text candidates, individually select up to 8 (512 bytes each). Only selected text is shared. Unknown, excluded, password-manager, sensitive, rich-text and suspected credential sources are excluded.",
+    "candidateNotice": "Optional: load up to 20 conservative plain-text or saved OCR-text candidates; select up to 8, each at most 512 bytes. OCR is text only, never the image; moves are plain-text only. Unknown, excluded, sensitive and suspected credential sources are denied.",
     "changed": "Target group changed; refresh before reviewing again.",
     "chosen": "Reviewed selections",
     "copyPrompt": "Copy agent setup prompt",
@@ -91,6 +91,7 @@
     "grant": "Enable for 10 minutes",
     "granted": "Share enabled for ten minutes.",
     "grantWarning": "Allow a trusted local agent to read only the selected group metadata and exact text below, and submit one pending draft? No changes are applied automatically.",
+    "imageOcr": "Image OCR text",
     "inert": "This draft cannot be applied. Extension packs are review-only; invalid theme drafts must be corrected.",
     "loadCandidates": "Load local safe candidates",
     "match": "Sample matched the proposed rule.",
@@ -105,6 +106,7 @@
     "setup": "Copy this local MCP configuration to your trusted agent. Requires Node.js.",
     "setupPrompt": "Configure only this local stdio MCP server. Do not enable remote MCP routing, sync the grant, or read other files. Use tools only for explicitly shared group metadata, individually reviewed text, and reviewed drafts.",
     "test": "Test draft rule",
+    "text": "Text",
     "title": "Agent collaboration"
   },
   "note": {

@@ -1,4 +1,4 @@
-/** Local consent bridge: metadata only, one pending proposal, no clipboard/db/network access. */
+/** Local consent bridge: owner-reviewed text only, one pending proposal, no clipboard/db/network access. */
 import { constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, normalize } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -19,6 +19,8 @@ const safeText = v => bounded(v,MAX_ITEM_BYTES)
   && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/.test(v)
   && !/\b\d{4,8}\b/.test(v)
   && !/(?:\b(?:otp|verification code|one[ -]?time|passcode|password|passwd|secret|token|api[ _-]?key|bearer|cookie|authorization|recovery code|pin)\b|验证码|密码|口令|密钥|凭据|authorization|-----BEGIN|\b(?:sk-|ghp_|github_pat_|AKIA|ASIA|xox[baprs]-)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/i.test(v);
+const safeOcr = v => safeText(v) && !/(?:(?:verificationcode|onetimepassword|securitycode|passcode|password|otp|\u9a8c\u8bc1\u7801|\u52a8\u6001\u53e3\u4ee4|\u4e00\u6b21\u6027\u5bc6\u7801|\u767b\u5f55\u7801|\u5bc6\u7801))/i.test(v.replace(/\s|-/g,""))
+  && !/^\d{4,8}$/.test(v.replace(/\s/g,""));
 function root(){
   if(extra.length || !directory || !isAbsolute(directory)||basename(normalize(directory))!=="mcp-collaboration") throw Error("Unavailable");
   if(!lstatSync(directory).isDirectory()||realpathSync(directory)!==normalize(directory))throw Error("Unavailable");
@@ -46,7 +48,7 @@ function share(){
     ||!s.groups.every(g=>exact(g,["id","name"])&&uuid(g.id)&&name(g.name))
     ||new Set(s.groups.map(g=>g.id)).size!==s.groups.length
     ||!Array.isArray(s.items)||s.items.length>MAX_ITEMS
-    ||!s.items.every(item=>exact(item,["id","groupId","text"])&&uuid(item.id)&&s.groups.some(g=>g.id===item.groupId)&&safeText(item.text))
+    ||!s.items.every(item=>exact(item,["id","groupId","kind","text"])&&["text","imageOcr"].includes(item.kind)&&uuid(item.id)&&s.groups.some(g=>g.id===item.groupId)&&safeText(item.text)&&(item.kind!=="imageOcr"||safeOcr(item.text)))
     ||new Set(s.items.map(item=>item.id)).size!==s.items.length)throw Error("Unavailable");
   return s;
 }
@@ -54,9 +56,9 @@ const schema=(properties,required=Object.keys(properties))=>({type:"object",prop
 const str=(maxLength)=>({type:"string",minLength:1,maxLength});
 const fields = {
   list_shared_groups: ["Only metadata for current user-selected groups; no clipboard text or files.",schema({})],
-  list_shared_items: ["List only individual text entries reviewed and shared by the owner during the current grant; not live history.",schema({})],
+  list_shared_items: ["List only individual plain-text or OCR-text entries reviewed and shared by the owner during the current grant; not live history.",schema({})],
   search_shared_items: ["Search only reviewed shared entries by a literal case-insensitive substring, no regex.",schema({query:str(128)})],
-  draft_move_items: ["Propose moving only explicitly shared item IDs to a shared group; app independently revalidates and requires owner confirmation.",schema({itemIds:{type:"array",items:str(36),minItems:1,maxItems:8,uniqueItems:true},groupId:str(36)})],
+  draft_move_items: ["Propose moving only explicitly shared plain-text item IDs to a shared group; app independently revalidates and requires owner confirmation.",schema({itemIds:{type:"array",items:str(36),minItems:1,maxItems:8,uniqueItems:true},groupId:str(36)})],
   draft_create_group: ["Submit a new empty group proposal. Requires user review in PasteAtlas.",schema({name:str(32)})],
   draft_rename_group: ["Propose a new name for one shared group; never apply automatically.",schema({groupId:str(36),name:str(32)})],
   draft_category_rule: ["Propose a new regex rule targeting a shared group; app validates and owner reviews. No regex evaluation here.",schema({groupId:str(36),name:str(32),pattern:str(512)})],
@@ -75,7 +77,7 @@ function proposal(tool,a,s){
   const shared=id=>uuid(id)&&s.groups.some(g=>g.id===id);
   if(tool==="draft_move_items"&&exact(a,["itemIds","groupId"])&&shared(a.groupId)&&Array.isArray(a.itemIds)
     &&a.itemIds.length>=1&&a.itemIds.length<=MAX_ITEMS&&new Set(a.itemIds).size===a.itemIds.length
-    &&a.itemIds.every(id=>uuid(id)&&s.items.some(item=>item.id===id&&item.groupId!==a.groupId)))
+    &&a.itemIds.every(id=>uuid(id)&&s.items.some(item=>item.kind==="text"&&item.id===id&&item.groupId!==a.groupId)))
     return {kind:"moveItems",itemIds:a.itemIds,groupId:a.groupId};
   if(tool==="draft_create_group"&&exact(a,["name"])&&name(a.name))return {kind:"createGroup",name:a.name};
   if(tool==="draft_rename_group"&&exact(a,["groupId","name"])&&shared(a.groupId)&&name(a.name))return {kind:"renameGroup",groupId:a.groupId,name:a.name};

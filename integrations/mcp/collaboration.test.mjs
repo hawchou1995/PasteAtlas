@@ -88,7 +88,7 @@ test("theme and plugin proposals are inert, bounded and cannot carry a path or e
 test("search only reviewed snapshot, deny oversized or unsafe entries and out-of-scope move", () => {
   const targetId="22222222-2222-2222-2222-222222222222";
   const itemId="33333333-3333-3333-3333-333333333333";
-  const sample={id:itemId,groupId,text:"Synthetic approved part note"};
+  const sample={id:itemId,groupId,kind:"text",text:"Synthetic approved part note"};
   grant({groups:[{id:groupId,name:"Synthetic Parts"},{id:targetId,name:"Archive"}],items:[sample]});
   const [all, matching, missing, invalid, moved, second] = run(
     call(2,"list_shared_items"),
@@ -113,6 +113,19 @@ test("search only reviewed snapshot, deny oversized or unsafe entries and out-of
     {...sample,sourceAppId:"secret-path"},
   ]) {
     grant({items:[unsafe]});
+    assert.equal(run(call(2,"list_shared_items"))[0].result.isError,true);
+  }
+});
+test("reviewed OCR text is searchable but cannot be moved or include image bytes", () => {
+  const itemId="33333333-3333-3333-3333-333333333333", targetId="22222222-2222-2222-2222-222222222222";
+  const sample={id:itemId,groupId,kind:"imageOcr",text:"Synthetic invoice part"};
+  grant({groups:[{id:groupId,name:"Synthetic Parts"},{id:targetId,name:"Archive"}],items:[sample]});
+  const [all,found,move]=run(call(2,"list_shared_items"),call(3,"search_shared_items",{query:"invoice"}),call(4,"draft_move_items",{itemIds:[itemId],groupId:targetId}));
+  assert.deepEqual(response(all),[sample]);
+  assert.deepEqual(response(found),[sample]);
+  assert.equal(move.result.isError,true);
+  for(const invalid of [{...sample,rawImage:"bytes"},{...sample,contentHash:"hash"},{...sample,text:"OTP 123456"},{...sample,kind:"image"},{...sample,text:"x".repeat(513)}]) {
+    grant({items:[invalid]});
     assert.equal(run(call(2,"list_shared_items"))[0].result.isError,true);
   }
 });

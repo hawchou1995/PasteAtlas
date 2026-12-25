@@ -37,7 +37,21 @@ pub struct SharedGroup {
 pub struct SharedItem {
     id: String,
     group_id: String,
+    kind: SharedKind,
     text: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum SharedKind { Text, ImageOcr }
+
+/// Native review-only row identity; never serialized into the Agent grant.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewedItem {
+    item: SharedItem,
+    content_hash: String,
+    source_id: String,
 }
 
 #[derive(sqlx::FromRow)]
@@ -45,16 +59,27 @@ struct Candidate {
     id: String,
     group_id: String,
     text: String,
+    kind: String,
+    content_hash: String,
     source_id: String,
     source_name: String,
 }
 
 impl Candidate {
-    fn review(self, excluded: &[String]) -> Option<SharedItem> {
+    fn review(self, excluded: &[String], allow_ocr: bool) -> Option<ReviewedItem> {
+        let kind = match self.kind.as_str() {
+            "text" => SharedKind::Text,
+            "image" if allow_ocr && crate::ocr::safe_text(&self.text) => SharedKind::ImageOcr,
+            _ => return None,
+        };
         if !safe_text(&self.text) || !safe_source(&self.source_id, &self.source_name, excluded) {
             return None;
         }
-        Some(SharedItem { id: self.id, group_id: self.group_id, text: self.text })
+        Some(ReviewedItem {
+            item: SharedItem { id: self.id, group_id: self.group_id, kind, text: self.text },
+            content_hash: self.content_hash,
+            source_id: self.source_id,
+        })
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -117,7 +142,7 @@ fn require_preference(window: &WebviewWindow) -> Result<()> {
 }
 
 /// Session files live beside, not under, the managed dev/prod data root (which can be backed up).
-fn session_root(app: &AppHandle) -> Result<PathBuf> {
+pub(crate) fn session_root(app: &AppHandle) -> Result<PathBuf> {
     let bootstrap = paths::bootstrap_dir(app)?;
     let parent = bootstrap.parent().ok_or_else(denied)?;
     let env = bootstrap.file_name().and_then(|x| x.to_str()).ok_or_else(denied)?;
@@ -187,21 +212,27 @@ fn safe_source(id: &str, name: &str, excluded: &[String]) -> bool {
         .iter().any(|word| combined.contains(*word))
 }
 
-const SAFE_CANDIDATES: &str = "SELECT c.id, c.group_id, c.content AS text, a.id AS source_id, a.name AS source_name
+const SAFE_CANDIDATES: &str = "SELECT c.id, c.group_id, CASE WHEN c.kind = 'text' THEN c.content ELSE c.search_text END AS text,
+    c.kind, c.content_hash, a.id AS source_id, a.name AS source_name
     FROM clipboard_items c
     INNER JOIN clipboard_groups g ON g.id = c.group_id AND g.is_hidden = 0
     INNER JOIN clipboard_apps a ON a.id = c.source_app_id
-    WHERE c.kind = 'text' AND c.sub_kind IS NULL AND c.is_sensitive = 0
-        AND length(CAST(c.content AS BLOB)) BETWEEN 1 AND 512";
+    WHERE c.is_sensitive = 0 AND ((c.kind = 'text' AND c.sub_kind IS NULL
+        AND length(CAST(c.content AS BLOB)) BETWEEN 1 AND 512)
+        OR (? AND c.kind = 'image' AND length(CAST(c.search_text AS BLOB)) BETWEEN 1 AND 512))";
+
+fn ocr_enabled(settings: &crate::settings::Settings) -> bool {
+    settings.clipboard.capture.image && settings.clipboard.capture.image_ocr
+}
 
 fn excluded_sources(app: &AppHandle) -> Vec<String> {
     app.state::<SettingsStore>().snapshot().clipboard.filters.excluded_app_ids
 }
 
-async fn selected_item(pool: &SqlitePool, id: &str, excluded: &[String]) -> Result<SharedItem> {
+async fn selected_item(pool: &SqlitePool, id: &str, excluded: &[String], allow_ocr: bool) -> Result<ReviewedItem> {
     let sql = format!("{SAFE_CANDIDATES} AND c.id = ?");
-    sqlx::query_as::<_, Candidate>(&sql).bind(id).fetch_optional(pool).await
-        .map_err(|_| denied())?.and_then(|row| row.review(excluded)).ok_or_else(denied)
+    sqlx::query_as::<_, Candidate>(&sql).bind(allow_ocr).bind(id).fetch_optional(pool).await
+        .map_err(|_| denied())?.and_then(|row| row.review(excluded, allow_ocr)).ok_or_else(denied)
 }
 
 /// Review candidates in the user's chosen group, never an external agent query.
@@ -209,14 +240,21 @@ async fn selected_item(pool: &SqlitePool, id: &str, excluded: &[String]) -> Resu
 #[tauri::command]
 pub async fn mcp_preview_items(
     app: AppHandle, window: WebviewWindow, db: State<'_, DatabaseState>, group_id: String,
-) -> Result<Vec<SharedItem>> {
+) -> Result<Vec<ReviewedItem>> {
     require_preference(&window)?;
     if !uuid(&group_id) { return Err(denied()); }
     let sql = format!("{SAFE_CANDIDATES} AND c.group_id = ? ORDER BY c.updated_at DESC LIMIT 20");
-    let excluded = excluded_sources(&app);
-    let rows = sqlx::query_as::<_, Candidate>(&sql).bind(group_id).fetch_all(&db.pool().await).await
+    let settings = app.state::<SettingsStore>().snapshot();
+    let allow_ocr = ocr_enabled(&settings);
+    let excluded = &settings.clipboard.filters.excluded_app_ids;
+    let rows = sqlx::query_as::<_, Candidate>(&sql).bind(allow_ocr).bind(group_id).fetch_all(&db.pool().await).await
         .map_err(|_| denied())?;
-    Ok(rows.into_iter().filter_map(|row| row.review(&excluded)).collect())
+    // If settings changed while the query was running, fail closed rather than display old candidates.
+    let current = app.state::<SettingsStore>().snapshot();
+    if allow_ocr != ocr_enabled(&current) || excluded != &current.clipboard.filters.excluded_app_ids {
+        return Err(denied());
+    }
+    Ok(rows.into_iter().filter_map(|row| row.review(excluded, allow_ocr)).collect())
 }
 fn read_fixed<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let before = fs::symlink_metadata(path).map_err(|_| denied())?;
@@ -269,7 +307,7 @@ fn validate_share(share: &Share, current: i64) -> Result<()> {
         || share.groups.len() > 32
         || share.groups.iter().any(|g| !uuid(&g.id) || !safe_name(&g.name))
         || share.items.len() > MAX_ITEMS
-        || share.items.iter().any(|item| !uuid(&item.id) || !safe_text(&item.text)
+        || share.items.iter().any(|item| !uuid(&item.id) || !safe_text(&item.text) || (item.kind == SharedKind::ImageOcr && !crate::ocr::safe_text(&item.text))
             || !share.groups.iter().any(|g| g.id == item.group_id))
         || share.items.iter().map(|item| &item.id).collect::<std::collections::HashSet<_>>().len() != share.items.len()
     {
@@ -292,7 +330,7 @@ fn validate_proposal(p: &Proposal, s: &Share, current: i64) -> Result<()> {
         Action::MoveItems { item_ids, group_id } => {
             shared(group_id) && (1..=MAX_ITEMS).contains(&item_ids.len())
                 && item_ids.iter().collect::<std::collections::HashSet<_>>().len() == item_ids.len()
-                && item_ids.iter().all(|id| s.items.iter().any(|item| &item.id == id && &item.group_id != group_id))
+                && item_ids.iter().all(|id| s.items.iter().any(|item| item.kind == SharedKind::Text && &item.id == id && &item.group_id != group_id))
         }
         Action::CategoryRule { group_id, name, pattern } => {
             shared(group_id) && safe_name(name) && bounded(pattern, 512)
@@ -327,7 +365,7 @@ pub async fn mcp_publish_share(
     window: WebviewWindow,
     db: State<'_, DatabaseState>,
     expected_groups: Vec<SharedGroup>,
-    items: Vec<SharedItem>,
+    items: Vec<ReviewedItem>,
 ) -> Result<ShareSetup> {
     require_preference(&window)?;
     let group_ids: Vec<_> = expected_groups.iter().map(|g| g.id.clone()).collect();
@@ -343,54 +381,63 @@ pub async fn mcp_publish_share(
     if selected.len() != group_ids.len() || !expected_groups.iter().all(|g| selected.contains(g)) {
         return Err(denied());
     }
-    if items.len() > MAX_ITEMS || items.iter().map(|item| &item.id).collect::<std::collections::HashSet<_>>().len() != items.len() {
+    if items.len() > MAX_ITEMS || items.iter().map(|item| &item.item.id).collect::<std::collections::HashSet<_>>().len() != items.len() {
         return Err(denied());
     }
-    let excluded = excluded_sources(&app);
+    let settings = app.state::<SettingsStore>().snapshot();
+    let allow_ocr = ocr_enabled(&settings);
+    let excluded = &settings.clipboard.filters.excluded_app_ids;
     let pool = db.pool().await;
-    for item in &items {
+    for reviewed in &items {
+        let item = &reviewed.item;
         if !uuid(&item.id) || !safe_text(&item.text) || !group_ids.contains(&item.group_id)
-            || selected_item(&pool, &item.id, &excluded).await? != *item {
+            || selected_item(&pool, &item.id, excluded, allow_ocr).await? != *reviewed {
             return Err(denied());
         }
     }
-    let root = directory(&app, true)?;
-    // Replacing a grant invalidates all pending requests rather than carrying them to a new scope.
-    remove_slot(&root.join(SHARE))?;
-    remove_slot(&root.join(PENDING))?;
-    let share = Share {
-        format: SHARE_FORMAT.to_owned(),
-        grant_id: uuid::Uuid::new_v4().to_string(),
-        expires_at: now() + TTL_MS,
-        app_version: app.package_info().version.to_string(),
-        groups: selected,
-        items,
-    };
-    let helper = app
-        .path()
-        .resolve("mcp/pasteatlas-collaboration.mjs", BaseDirectory::Resource)
-        .map_err(|_| denied())?;
-    if !helper.is_file() {
-        return Err(denied());
-    }
-    let mut file = tempfile::NamedTempFile::new_in(&root).map_err(|_| denied())?;
-    file.write_all(&serde_json::to_vec(&share).map_err(|_| denied())?).map_err(|_| denied())?;
-    file.persist_noclobber(root.join(SHARE)).map_err(|_| denied())?;
-    let expire_root = root.clone();
-    let expire_id = share.grant_id.clone();
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(TTL_MS as u64)).await;
-        if let Ok(current) = read_fixed::<Share>(&expire_root.join(SHARE)) {
-            if current.grant_id == expire_id && current.expires_at <= now() {
-                let _ = remove_slot(&expire_root.join(SHARE));
-                let _ = remove_slot(&expire_root.join(PENDING));
-            }
+    // Serialize grant publication with privacy-setting changes. No async work under this lock.
+    app.state::<SettingsStore>().with_current(|current| {
+        if allow_ocr != ocr_enabled(current) || excluded != &current.clipboard.filters.excluded_app_ids {
+            return Err(denied());
         }
-    });
-    Ok(ShareSetup {
-        expires_at: share.expires_at,
-        command: "node".into(),
-        args: vec![helper.to_string_lossy().into_owned(), root.to_string_lossy().into_owned()],
+        let root = directory(&app, true)?;
+        // Replacing a grant invalidates all pending requests rather than carrying them to a new scope.
+        remove_slot(&root.join(SHARE))?;
+        remove_slot(&root.join(PENDING))?;
+        let share = Share {
+            format: SHARE_FORMAT.to_owned(),
+            grant_id: uuid::Uuid::new_v4().to_string(),
+            expires_at: now() + TTL_MS,
+            app_version: app.package_info().version.to_string(),
+            groups: selected,
+            items: items.into_iter().map(|reviewed| reviewed.item).collect(),
+        };
+        let helper = app
+            .path()
+            .resolve("mcp/pasteatlas-collaboration.mjs", BaseDirectory::Resource)
+            .map_err(|_| denied())?;
+        if !helper.is_file() {
+            return Err(denied());
+        }
+        let mut file = tempfile::NamedTempFile::new_in(&root).map_err(|_| denied())?;
+        file.write_all(&serde_json::to_vec(&share).map_err(|_| denied())?).map_err(|_| denied())?;
+        file.persist_noclobber(root.join(SHARE)).map_err(|_| denied())?;
+        let expire_root = root.clone();
+        let expire_id = share.grant_id.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(TTL_MS as u64)).await;
+            if let Ok(current) = read_fixed::<Share>(&expire_root.join(SHARE)) {
+                if current.grant_id == expire_id && current.expires_at <= now() {
+                    let _ = remove_slot(&expire_root.join(SHARE));
+                    let _ = remove_slot(&expire_root.join(PENDING));
+                }
+            }
+        });
+        Ok(ShareSetup {
+            expires_at: share.expires_at,
+            command: "node".into(),
+            args: vec![helper.to_string_lossy().into_owned(), root.to_string_lossy().into_owned()],
+        })
     })
 }
 
@@ -448,10 +495,10 @@ async fn apply_shared_moves(
         if source.as_deref() != expected_name(&expected.group_id) || source.is_none() {
             return Err(denied());
         }
-        let candidate = sqlx::query_as::<_, Candidate>(&query).bind(id).fetch_optional(&mut *tx).await
+        let candidate = sqlx::query_as::<_, Candidate>(&query).bind(false).bind(id).fetch_optional(&mut *tx).await
             .map_err(|_| denied())?.ok_or_else(denied)?;
         let source_id = candidate.source_id.clone();
-        if candidate.review(excluded).as_ref() != Some(expected) {
+        if candidate.review(excluded, false).as_ref().map(|reviewed| &reviewed.item) != Some(expected) {
             return Err(denied());
         }
         let result = sqlx::query("UPDATE clipboard_items SET group_id = ?
@@ -500,8 +547,11 @@ pub fn mcp_revoke_share(app: AppHandle, window: WebviewWindow) -> Result<()> {
 
 /// Revoke a previous process grant at startup, and discard it on controlled exit.
 pub fn revoke_local_share(app: &AppHandle) -> Result<()> {
-    let root = session_root(app)?;
-    match fs::symlink_metadata(&root) {
+    revoke_share_at(&session_root(app)?)
+}
+
+pub(crate) fn revoke_share_at(root: &Path) -> Result<()> {
+    match fs::symlink_metadata(root) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(_) => return Err(denied()),
         Ok(meta) if !meta.is_dir() || meta.file_type().is_symlink() => return Err(denied()),
@@ -585,6 +635,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn saved_ocr_preview_requires_enabled_safe_current_image() {
+        let pool = crate::db::test_support::memory_pool().await;
+        let (s, _) = fixture();
+        let g = &s.groups[0];
+        sqlx::query("INSERT INTO clipboard_groups(id,name,icon,created_at,updated_at)
+            VALUES(?,?, 'folder','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+            .bind(&g.id).bind(&g.name).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO clipboard_apps(id,name,platform,created_at,updated_at)
+            VALUES('test.editor','Synthetic editor','windows','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+            .execute(&pool).await.unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO clipboard_items(id,kind,group_id,source_app_id,content,content_hash,search_text,platform,created_at,updated_at)
+            VALUES(?,'image',?,'test.editor','synthetic.png','synthetic-hash','Synthetic part note','windows','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+            .bind(&id).bind(&g.id).execute(&pool).await.unwrap();
+        assert!(selected_item(&pool, &id, &[], false).await.is_err());
+        assert!(selected_item(&pool, &id, &["test.editor".into()], true).await.is_err());
+        let reviewed = selected_item(&pool, &id, &[], true).await.unwrap();
+        assert_eq!(reviewed.item.kind, SharedKind::ImageOcr);
+        assert_eq!(reviewed.item.text, "Synthetic part note");
+        assert!(!serde_json::to_string(&reviewed.item).unwrap().contains("synthetic-hash"));
+        sqlx::query("UPDATE clipboard_items SET content_hash='changed' WHERE id=?").bind(&id).execute(&pool).await.unwrap();
+        assert_ne!(selected_item(&pool, &id, &[], true).await.unwrap(), reviewed);
+        sqlx::query("UPDATE clipboard_items SET search_text='OTP 123456' WHERE id=?").bind(&id).execute(&pool).await.unwrap();
+        assert!(selected_item(&pool, &id, &[], true).await.is_err());
+        sqlx::query("UPDATE clipboard_items SET search_text='Synthetic part note', is_sensitive=1 WHERE id=?").bind(&id).execute(&pool).await.unwrap();
+        assert!(selected_item(&pool, &id, &[], true).await.is_err());
+    }
+
+    #[tokio::test]
     async fn batch_move_is_atomic_on_stale_or_sensitive_fixture() {
         let pool = crate::db::test_support::memory_pool().await;
         let (mut share, _) = fixture();
@@ -604,7 +683,7 @@ mod tests {
             sqlx::query("INSERT INTO clipboard_items(id,kind,group_id,source_app_id,content,content_hash,platform,created_at,updated_at)
                 VALUES(?,'text',?,'test.editor',?,?, 'windows','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
                 .bind(&id).bind(&source).bind(text).bind(&id).execute(&pool).await.unwrap();
-            share.items.push(SharedItem { id, group_id: source.clone(), text: text.into() });
+            share.items.push(SharedItem { id, group_id: source.clone(), kind: SharedKind::Text, text: text.into() });
         }
         let ids: Vec<_> = share.items.iter().map(|item| item.id.clone()).collect();
         sqlx::query("UPDATE clipboard_items SET is_sensitive=1 WHERE id=?").bind(&ids[1]).execute(&pool).await.unwrap();
