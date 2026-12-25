@@ -23,3 +23,14 @@ The local client permits one OCR worker, connects within 3 seconds, finishes wit
 
 Tests: native provider endpoint, JSON parser and exact-request/redirect-refusal loopback tests (cargo test ocr::providers::tests) exercise synthetic data only. Native compilation and installed real provider testing are required in separate Windows CI / sandbox; no live provider is called on a user's workstation.
 - Test using synthetic documents: node --test scripts/test-ocr-export.mjs (formatting); cargo test ocr::tests (native crate available in CI). An independent Windows native API smoke test using a synthetic image demonstrated the engine can recognize Name, Qty, Box and 2. This is not a Tauri release or Rust native compile verification.
+
+## 0.5.2: image files copied as paths
+
+Single existing local PNG/JPEG/BMP/TIFF file preview cards now offer a dedicated
+manual Windows OCR action. This reads the current file after a native confirmation,
+validates the row and file signature/size, rejects network paths, links and
+unsupported types, and uses the existing native engine regardless of a configured
+manual loopback provider. File-type records stay file records, and mutable file
+OCR text is not written into the history index. Layout export rechecks the
+content digest after the save dialog. No background file scan is added.
+Other image formats can still be copied as a bitmap for standard saved-image OCR.

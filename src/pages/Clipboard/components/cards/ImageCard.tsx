@@ -25,10 +25,17 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     maxHeight: clipboard.display.imageMaxHeight,
   };
   const customOcr = clipboard.capture.ocrProvider !== "native";
+  const fileImage = props.kind === "files";
+  const [file] = props.fileEntries ?? [];
+  const supportedFile =
+    props.fileEntries?.length === 1 &&
+    file?.exists &&
+    !file.isDir &&
+    /\.(png|apng|jpe?g|bmp|tiff?)$/i.test(file.path);
   const enabled =
-    clipboard.capture.image &&
+    (fileImage ? clipboard.capture.files : clipboard.capture.image) &&
     clipboard.capture.imageOcr &&
-    (!isMac || customOcr) &&
+    (fileImage ? !isMac && supportedFile : !isMac || customOcr) &&
     !isSensitive;
 
   const handleRecognize = async () => {
@@ -81,7 +88,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
           onMouseDown={(event) => event.stopPropagation()}
           type="button"
         >
-          {busy ? t("ocr.running") : t("ocr.open")}
+          {busy ? t("ocr.running") : t(fileImage ? "ocr.fileOpen" : "ocr.open")}
         </button>
       ) : null}
       {enabled && result !== null ? (
@@ -102,7 +109,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
             onMouseDown={(event) => event.stopPropagation()}
             role="presentation"
           >
-            <p className="text-ant-secondary text-xs">{t("ocr.warning")}</p>
+            <p className="text-ant-secondary text-xs">{t(fileImage ? "ocr.fileWarning" : "ocr.warning")}</p>
             <Input.TextArea
               aria-label={t("ocr.title")}
               autoSize={{ maxRows: 12, minRows: 4 }}

@@ -1,5 +1,6 @@
 //! Built-in background OCR and explicitly confirmed loopback OCR for selected images.
 mod providers;
+mod file_image;
 
 use std::io::Read;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -45,6 +46,7 @@ impl Recognition {
 pub(crate) struct LayoutExport {
     pub html: String,
     pub content_hash: String,
+    pub file_digest: Option<String>,
 }
 
 fn valid_word(w: &Word) -> bool {
@@ -195,13 +197,34 @@ pub fn enqueue(app: &AppHandle, id: String) {
 
 /// Explicit retry/read from clipboard window only; never accepts paths or arbitrary commands.
 pub async fn recognize(app: AppHandle, id: String) -> Result<String> {
-    Ok(run(app, id, Reservation::new()?, false, true).await?.0.text)
+    let reservation = Reservation::new()?;
+    if let Some(item) = file_image::candidate(&app, &id).await? {
+        let _reservation = reservation;
+        return Ok(file_image::run(app, item).await?.0.text);
+    }
+    Ok(run(app, id, reservation, false, true).await?.0.text)
 }
 
 /// Re-recognize only after the user requests geometry. Cached searchable text stays intact.
 pub(crate) async fn recognize_layout(app: AppHandle, id: String) -> Result<LayoutExport> {
-    let (document, content_hash) = run(app, id, Reservation::new()?, true, true).await?;
-    Ok(LayoutExport { html: positioned_html(&document)?, content_hash })
+    let reservation = Reservation::new()?;
+    if let Some(item) = file_image::candidate(&app, &id).await? {
+        let _reservation = reservation;
+        let content_hash = item.content_hash.clone();
+        let (document, digest) = file_image::run(app, item).await?;
+        return Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: Some(digest) });
+    }
+    let (document, content_hash) = run(app, id, reservation, true, true).await?;
+    Ok(LayoutExport { html: positioned_html(&document)?, content_hash, file_digest: None })
+}
+
+/// Re-check the exact selected source after the native save dialog.
+pub(crate) async fn validate_export_source(app: &AppHandle, id: &str, layout: &LayoutExport) -> Result<()> {
+    if let Some(digest) = &layout.file_digest {
+        file_image::validate_digest(app, id, &layout.content_hash, digest).await
+    } else {
+        validate_layout_source(app, id, &layout.content_hash).await
+    }
 }
 
 /// Re-check after a dialog delay before exposing the result or writing a file.
@@ -342,13 +365,17 @@ fn verified_bytes(path: &std::path::Path, hash: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn engine(bytes: &[u8]) -> Result<Recognition> {
+    engine_format(bytes, image::ImageFormat::Png)
+}
+
 #[cfg(not(target_os = "windows"))]
-fn engine(_bytes: &[u8]) -> Result<Recognition> {
+fn engine_format(_bytes: &[u8], _format: image::ImageFormat) -> Result<Recognition> {
     Err(AppError::Clipboard("Local OCR is currently available on Windows only".into()))
 }
 
 #[cfg(target_os = "windows")]
-fn engine(bytes: &[u8]) -> Result<Recognition> {
+fn engine_format(bytes: &[u8], format: image::ImageFormat) -> Result<Recognition> {
     use windows::Graphics::Imaging::{SoftwareBitmap, BitmapPixelFormat};
     use windows::Media::Ocr::OcrEngine;
     use windows::Storage::Streams::DataWriter;
@@ -360,13 +387,13 @@ fn engine(bytes: &[u8]) -> Result<Recognition> {
     let _runtime = Runtime;
     let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(err)?;
     let dim = OcrEngine::MaxImageDimension().map_err(err)?.min(4096);
-    let input = image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
-    let (w, h) = input.into_dimensions().map_err(|_| AppError::Clipboard("Invalid PNG".into()))?;
+    let input = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let (w, h) = input.into_dimensions().map_err(|_| AppError::Clipboard("Invalid or unsupported OCR image".into()))?;
     if w == 0 || h == 0 || w > dim || h > dim || u64::from(w)*u64::from(h) > MAX_PIXELS {
         return Err(AppError::Clipboard("Image exceeds native OCR size limit".into()));
     }
-    let mut pixels = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-        .map_err(|_| AppError::Clipboard("Invalid PNG".into()))?.into_rgba8().into_raw();
+    let mut pixels = image::load_from_memory_with_format(bytes, format)
+        .map_err(|_| AppError::Clipboard("Invalid or unsupported OCR image".into()))?.into_rgba8().into_raw();
     for pixel in pixels.chunks_exact_mut(4) { pixel.swap(0, 2); }
     let writer = DataWriter::new().map_err(err)?;
     writer.WriteBytes(&pixels).map_err(err)?;

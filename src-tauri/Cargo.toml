@@ -1,6 +1,6 @@
 [package]
 name = "PasteAtlas"
-version = "0.5.1"
+version = "0.5.2"
 description = "Paste3000: local-first clipboard workbench"
 authors = ["ayangweb (upstream)", "HawChow"]
 license = "Apache-2.0"
@@ -46,7 +46,7 @@ tauri-plugin-prevent-default = "5"
 auto-launch = "0.6"
 rodio = { version = "0.20", default-features = false, features = ["symphonia-mp3"] }
 file_icon_provider = "1"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
 tauri-plugin-os = "2"
 tauri-plugin-updater = "2"
 time = "0.3"
@@ -99,6 +99,7 @@ windows = { version = "0.52", features = [
     "Media_Ocr",
     "Storage_Streams",
     "Win32_System_WinRT",
+    "Win32_Storage_FileSystem",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
 ] }

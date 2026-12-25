@@ -115,6 +115,8 @@
   },
   "ocr": {
     "copyMarkdown": "Copy Markdown",
+    "fileOpen": "Recognize local image file",
+    "fileWarning": "Image files are recognized locally on Windows only, using the current file on disk. Results are not automatically indexed or sent to providers. PNG/JPEG/BMP/TIFF supported.",
     "copyTsv": "Copy TSV",
     "layoutHint": "HTML preserves recognized text positions at original image dimensions; it does not recreate fonts, borders, stamps or merged cells. Saving layout runs recognition again and custom services require renewed confirmation.",
     "layoutSaved": "Layout HTML saved",

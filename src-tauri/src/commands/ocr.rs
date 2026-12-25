@@ -41,7 +41,7 @@ pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String) 
     if !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("html")) {
         return Err(AppError::Clipboard("Choose an .html destination".into()));
     }
-    crate::ocr::validate_layout_source(&app, &id, &layout.content_hash).await?;
+    crate::ocr::validate_export_source(&app, &id, &layout).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let parent = path.parent().ok_or_else(|| AppError::Clipboard("Invalid save directory".into()))?;
         let failure = |_| AppError::Clipboard("Could not save OCR layout; choose a new filename".into());
