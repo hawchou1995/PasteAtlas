@@ -1690,6 +1690,37 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn history_read_projection_retains_host_redaction_boundary() {
+        let pool = crate::db::test_support::memory_pool().await;
+        let mut item = text_item(Some(ClipboardSubKind::Html), true);
+        item.content = "<b>synthetic secret only</b>".into();
+        item.content_hash = content_hash(item.kind, &item.content);
+        item.search_text = Some("synthetic searchable history".into());
+        item.summary = Some("abcdPRIVATEwxyz".into());
+        crate::db::items::insert_item(&pool, &item).await.unwrap();
+
+        let (mut page, total) = crate::db::items::query_items_page(&pool, &ClipboardItemQuery {
+            keyword: Some("searchable".into()), ..Default::default()
+        }).await.unwrap();
+        assert_eq!(total, 1);
+        let mut from_list = page.pop().unwrap();
+        let mut by_id = crate::db::items::find_item_for_list_by_id(&pool, &item.id).await.unwrap().unwrap();
+        for projected in [&mut from_list, &mut by_id] {
+            assert!(projected.is_sensitive);
+            assert!(projected.content.is_empty());
+            assert!(projected.search_text.is_none());
+            assert_eq!(projected.summary.as_deref(), Some("abcdPRIVATEwxyz"));
+            redact_sensitive_list_item(projected, true);
+            assert_eq!(projected.summary.as_deref(), Some("abcd*******wxyz"));
+        }
+        assert_eq!(serde_json::to_value(from_list).unwrap(), serde_json::to_value(by_id).unwrap());
+        let full = crate::db::items::find_item_by_id(&pool, &item.id).await.unwrap().unwrap();
+        assert_eq!(full.content, item.content);
+        assert_eq!(full.summary, item.summary);
+        assert_eq!(full.search_text, item.search_text);
+    }
+
     #[test]
     fn redact_sensitive_list_item_masks_summary_when_enabled() {
         let mut item = text_item(None, true);

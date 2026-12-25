@@ -1399,6 +1399,170 @@ Box	2"));
         assert_eq!(outcome.image_files, vec!["cafe1234.png".to_owned()]);
     }
 
+    #[tokio::test]
+    async fn history_read_query_contract_preserves_existing_rows_filters_and_projections() {
+        use crate::db::apps::upsert_app;
+        use crate::db::models::ClipboardApp;
+
+        let pool = memory_pool().await;
+        let stamp = |n| DateTime::from_timestamp(1_700_000_000 + n, 0).unwrap();
+        let group_id = "group's one";
+        insert_group(&pool, &ClipboardGroup {
+            id: group_id.into(),
+            name: "Synthetic group".into(),
+            icon: "fixture".into(),
+            is_hidden: false,
+            sort_order: 0,
+            created_at: stamp(0),
+            updated_at: stamp(0),
+        }).await.unwrap();
+        upsert_app(&pool, &ClipboardApp {
+            id: "fixture-app".into(),
+            name: "Synthetic app".into(),
+            icon_file: Some("fixture.png".into()),
+            platform: Platform::Windows,
+            created_at: stamp(0),
+            updated_at: stamp(0),
+        }).await.unwrap();
+
+        let mut pin = sample_item("pinned");
+        pin.group_id = Some(group_id.into());
+        pin.source_app_id = Some("fixture-app".into());
+        pin.is_pinned = true;
+        pin.is_favorite = true;
+        pin.is_sensitive = true;
+        pin.created_at = stamp(100);
+        pin.updated_at = stamp(100);
+        pin.search_text = Some("中文搜索 needle".into());
+        pin.summary = Some("Synthetic sensitive summary".into());
+
+        let mut newer = sample_item("newer");
+        newer.group_id = Some(group_id.into());
+        newer.created_at = stamp(500);
+        newer.updated_at = stamp(300);
+        newer.use_count = 9;
+        newer.search_text = Some("中文搜索 needle literal%".into());
+        let mut older = newer.clone();
+        older.id = "older".into();
+        older.created_at = stamp(200);
+        older.is_favorite = true;
+        older.search_text = Some("中文搜索 needle".into());
+        older.note = Some(r"literal_ \\ marker".into());
+        // Historical duplicate fingerprints are not a read-time dedup operation.
+        assert_eq!(newer.content_hash, older.content_hash);
+
+        let mut image = sample_item("image");
+        image.kind = ClipboardKind::Image;
+        image.content = "fixture.png".into();
+        image.content_hash = content_hash(image.kind, &image.content);
+        image.search_text = Some("needle image OCR".into());
+        image.created_at = stamp(400);
+        image.updated_at = stamp(400);
+        image.is_favorite = true;
+        image.use_count = 4;
+
+        let mut files = sample_item("files");
+        files.kind = ClipboardKind::Files;
+        files.content = "synthetic-file.txt".into();
+        files.content_hash = content_hash(files.kind, &files.content);
+        files.search_text = Some("file ref".into());
+        files.created_at = stamp(300);
+        files.updated_at = stamp(200);
+        files.use_count = 8;
+
+        for item in [&pin, &newer, &older, &image, &files] {
+            insert_item(&pool, item).await.unwrap();
+        }
+
+        let query = ClipboardItemQuery::default();
+        let (all, total) = query_items_page(&pool, &query).await.unwrap();
+        assert_eq!(total, 5);
+        assert_eq!(ids(&all), ["pinned", "image", "newer", "older", "files"]);
+
+        for (sort, expected) in [
+            (ClipboardItemSort::CreatedAt, ["pinned", "newer", "image", "files", "older"]),
+            (ClipboardItemSort::UseCount, ["pinned", "newer", "older", "files", "image"]),
+        ] {
+            let q = ClipboardItemQuery { sort, ..query.clone() };
+            assert_eq!(ids(&query_items(&pool, &q).await.unwrap()), expected);
+        }
+
+        let q = ClipboardItemQuery {
+            kind: Some(ClipboardKind::Image),
+            favorite: Some(false),
+            group: Some(ClipboardGroupFilter::Text),
+            group_id: Some(group_id.into()),
+            limit: 1,
+            offset: 1,
+            ..query.clone()
+        };
+        let (page, count) = query_items_page(&pool, &q).await.unwrap();
+        assert_eq!(ids(&page), ["newer"]);
+        assert_eq!(count, 3);
+        let (empty, count) = query_items_page(&pool, &ClipboardItemQuery { offset: 99, ..q.clone() }).await.unwrap();
+        assert!(empty.is_empty());
+        assert_eq!(count, 3);
+        let q = ClipboardItemQuery { group_id: Some("group's missing".into()), ..q };
+        assert_eq!(query_items_page(&pool, &q).await.unwrap().1, 0);
+
+        let favorite = ClipboardItemQuery {
+            kind: Some(ClipboardKind::Files),
+            favorite: Some(false),
+            group: Some(ClipboardGroupFilter::Favorite),
+            ..query.clone()
+        };
+        assert_eq!(ids(&query_items(&pool, &favorite).await.unwrap()), ["pinned", "image", "older"]);
+        let all_tab = ClipboardItemQuery {
+            group: Some(ClipboardGroupFilter::All),
+            pinned: Some(false),
+            ..favorite.clone()
+        };
+        assert_eq!(ids(&query_items(&pool, &all_tab).await.unwrap()), ["image", "newer", "older", "files"]);
+        let explicit = ClipboardItemQuery {
+            kind: Some(ClipboardKind::Text), favorite: Some(true), pinned: Some(false), ..query.clone()
+        };
+        assert_eq!(ids(&query_items(&pool, &explicit).await.unwrap()), ["older"]);
+
+        for (term, expected) in [
+            ("中文", vec!["pinned", "newer", "older"]),
+            ("中文搜", vec!["pinned", "newer", "older"]),
+            ("needle", vec!["pinned", "image", "newer", "older"]),
+            ("%", vec!["newer"]),
+            ("_", vec!["older"]),
+            ("\\", vec!["older"]),
+        ] {
+            let q = ClipboardItemQuery { keyword: Some(term.into()), ..query.clone() };
+            let (matches, count) = query_items_page(&pool, &q).await.unwrap();
+            assert_eq!(ids(&matches), expected, "term={term:?}");
+            assert_eq!(count, expected.len() as i64);
+        }
+
+        assert!(all[0].is_sensitive);
+        assert!(all[0].content.is_empty());
+        assert!(all[0].search_text.is_none());
+        // Internal raw projection keeps summary/flag; existing command layer
+        // remains responsible for redaction before exposing the list to UI.
+        assert_eq!(all[0].summary, pin.summary);
+        assert_eq!(all[0].source_app_name.as_deref(), Some("Synthetic app"));
+        assert_eq!(all[0].source_app_icon_file.as_deref(), Some("fixture.png"));
+        assert_eq!(all[1].content, image.content);
+        assert!(all[1].search_text.is_none());
+        assert_eq!(all[4].content, files.content);
+        assert_eq!(all[4].search_text, files.search_text);
+        for from_page in &all {
+            let by_id = find_item_for_list_by_id(&pool, &from_page.id).await.unwrap().unwrap();
+            assert_eq!(serde_json::to_value(from_page).unwrap(), serde_json::to_value(&by_id).unwrap());
+        }
+        assert!(find_item_for_list_by_id(&pool, "missing").await.unwrap().is_none());
+        let duplicate = find_item_by_content_hash(&pool, &newer.content_hash).await.unwrap().unwrap();
+        assert_eq!(duplicate.id, newer.id);
+        // Every full original row remains intact after all read queries.
+        for original in [&pin, &newer, &older, &image, &files] {
+            let full = find_item_by_id(&pool, &original.id).await.unwrap().unwrap();
+            assert_eq!(serde_json::to_value(original).unwrap(), serde_json::to_value(&full).unwrap());
+        }
+    }
+
     #[test]
     fn keyword_filter_classifies_by_char_length() {
         assert_eq!(KeywordFilter::from_keyword(None), KeywordFilter::None);
