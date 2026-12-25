@@ -57,6 +57,21 @@ try {
         (b) => b.textContent.trim() === "Select all" && !b.disabled,
       ),
     );
+    // Ant Design animates the modal with a scale; use settled display geometry,
+    // not a transient animation transform to evaluate source hit coordinates.
+    await page.waitForFunction(() => {
+      const overlay = document.querySelector(
+        'svg[aria-label="Select text on image"]',
+      );
+      if (!overlay) return false;
+      const rect = overlay.getBoundingClientRect();
+      return (
+        rect.width > 150 &&
+        rect.height > 20 &&
+        overlay.clientWidth > 0 &&
+        Math.abs(rect.width / overlay.clientWidth - 1) < 0.02
+      );
+    });
     const box = await svg.boundingBox();
     assert.ok(box && box.width > 100 && box.height > 0);
     const point = (x, y) => ({
