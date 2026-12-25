@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Local, Utc};
+use paste3000_core::history_view::{mask_sensitive_text, redact_list_summary};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -657,43 +658,9 @@ fn attach_color_preview(item: &mut ClipboardItem) {
 
 /// 按当前设置对敏感文本列表项返回脱敏摘要，避免前端列表暴露完整凭据。
 fn redact_sensitive_list_item(item: &mut ClipboardItem, redact_sensitive: bool) {
-    if !redact_sensitive || !item.is_sensitive || item.kind != ClipboardKind::Text {
-        return;
+    if redact_list_summary(&mut item.summary, item.kind, item.is_sensitive, redact_sensitive) {
+        item.color_preview = None;
     }
-
-    if let Some(summary) = item.summary.as_mut() {
-        *summary = mask_sensitive_text(summary);
-    }
-    item.color_preview = None;
-}
-
-/// 生成敏感文本遮罩：每行保留头尾少量字符，中间以星号替换。
-fn mask_sensitive_text(text: &str) -> String {
-    text.split('\n')
-        .map(mask_sensitive_line)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// 遮罩单行敏感文本；短文本全量替换，长文本保留前后 4 个字符。
-fn mask_sensitive_line(line: &str) -> String {
-    const VISIBLE_EDGE_CHARS: usize = 4;
-    const MAX_MASK_CHARS: usize = 8;
-
-    let chars: Vec<char> = line.chars().collect();
-    let len = chars.len();
-    if len == 0 {
-        return String::new();
-    }
-    if len <= VISIBLE_EDGE_CHARS * 2 {
-        return "*".repeat(len);
-    }
-
-    let head = chars[..VISIBLE_EDGE_CHARS].iter().collect::<String>();
-    let tail = chars[len - VISIBLE_EDGE_CHARS..].iter().collect::<String>();
-    let mask_len = (len - VISIBLE_EDGE_CHARS * 2).min(MAX_MASK_CHARS);
-
-    [head, "*".repeat(mask_len), tail].concat()
 }
 
 /// 返回预览 payload 的文本子类型；脱敏展示时敏感内容强制按纯文本展示。

@@ -1,0 +1,43 @@
+name: Paste3000 native readonly guest
+on:
+  push:
+    branches: [feat/paste3000-native-alpha.17]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-readonly:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Resolve initial native crate lock
+        shell: pwsh
+        run: |
+          if (!(Test-Path experiments/native-slint-readonly/Cargo.lock)) {
+            cargo +1.96.0 generate-lockfile --manifest-path experiments/native-slint-readonly/Cargo.toml
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paste3000-native-readonly-lock
+          path: experiments/native-slint-readonly/Cargo.lock
+          if-no-files-found: error
+      - run: cargo +1.96.0 build --locked --manifest-path experiments/native-slint-readonly/Cargo.toml
+      - name: Readonly shared query fixture contract
+        shell: pwsh
+        run: |
+          $exe=Resolve-Path experiments/native-slint-readonly/target/debug/paste3000-native-readonly.exe
+          & $exe --guest-contract
+          if ($LASTEXITCODE -ne 0) { throw 'Native readonly fixture contract failed' }
+          $rejected=Start-Process -FilePath $exe.Path -ArgumentList @('--guest-contract','production.db') -Wait -PassThru -WindowStyle Hidden
+          if ($rejected.ExitCode -eq 0) { throw 'Unexpected external path accepted' }
+      - name: Isolated actual Slint UI screenshot contract
+        shell: pwsh
+        run: ./scripts/test-native-readonly-guest.ps1 -Exe experiments/native-slint-readonly/target/debug/paste3000-native-readonly.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Paste3000-native-readonly-report
+          path: ${{ runner.temp }}/paste3000-native-readonly-report/
+          if-no-files-found: warn

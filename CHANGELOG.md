@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.17] - Candidate
+
+- Add an isolated, guest-only native Slint read-only history slice using the shared SQLite queries and existing list-summary mask, with synthetic fixtures only. The default Tauri application remains unchanged in behavior. Not a native replacement release.
+
 ## [0.6.0-alpha.16] - Candidate
 
 - Share the existing SQLite group list and max-sort-order read execution on the caller-owned pool, retaining SQL, projection, timestamp codec, order, error contexts and all write paths.

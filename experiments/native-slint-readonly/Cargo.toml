@@ -1,0 +1,20 @@
+[package]
+name = "paste3000-native-readonly"
+version = "0.6.0-alpha.17"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+paste3000-core = { path = "../../crates/paste-core", features = ["sqlite-types"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-winit", "renderer-software", "software-renderer-systemfonts", "accessibility", "unstable-winit-030"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "chrono", "migrate"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+tempfile = "3"
+serde_json = "1"
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+codegen-units = 1
