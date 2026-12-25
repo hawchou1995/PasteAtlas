@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      paddle_ui:
+        description: "Verify actual Preferences install and uninstall using the pinned candidate installer"
+        type: boolean
+        default: false
       paddle_worker:
         description: "Build and verify optional official PP-OCRv6 worker in Windows guest"
         type: boolean
@@ -26,7 +30,7 @@ permissions:
   actions: read
 jobs:
   windows:
-    if: ${{ !inputs.paddle_worker }}
+    if: ${{ !inputs.paddle_worker && !inputs.paddle_ui }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -112,6 +116,30 @@ jobs:
           path: installer
       - shell: pwsh
         run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer
+
+  paddle-preference-ui:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.paddle_ui }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          run-id: 51736847804
+          github-token: ${{ github.token }}
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: Official-PaddleOCR-worker-guest
+          run-id: 51735127987
+          github-token: ${{ github.token }}
+          path: paddle-fixture
+      - shell: pwsh
+        run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer -PaddlePackPath paddle-fixture/paste3000-ocr-small.zip
 
   paddle-worker:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.paddle_worker }}

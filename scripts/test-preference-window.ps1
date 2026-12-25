@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Exe)
+param([Parameter(Mandatory=$true)][string]$Exe,[string]$PaddlePackPath)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Preference window test is restricted to a disposable GitHub-hosted Windows guest.'
@@ -10,7 +10,7 @@ $profileRoot = Join-Path $env:LOCALAPPDATA 'app.pasteatlas.desktop'
 if (Test-Path -LiteralPath $profileRoot) { throw 'Preference test requires a clean app profile.' }
 $config = Join-Path $profileRoot 'prod\config'
 New-Item -ItemType Directory -Path $config -Force | Out-Null
-@{onboarding=@{completed=$true};general=@{dockIcon=$false;autoStart=$false;runAsAdmin=$false};clipboard=@{capture=@{text=$false;html=$false;rtf=$false;image=$false;files=$false;imageOcr=$false}}} |
+@{onboarding=@{completed=$true};appearance=@{language='en-US'};general=@{dockIcon=$false;autoStart=$false;runAsAdmin=$false};clipboard=@{capture=@{text=$false;html=$false;rtf=$false;image=$false;files=$false;imageOcr=$false}}} |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $config 'settings.json') -Encoding utf8
 Add-Type -TypeDefinition @'
 using System;
@@ -81,6 +81,11 @@ try {
     Wait-Until { [PreferenceTaskbarTest]::IsWindowVisible($hwnd) -and ![PreferenceTaskbarTest]::IsIconic($hwnd) } 'Preferences did not restore.'
     if (![PreferenceTaskbarTest]::TaskbarEligible($hwnd)) { throw 'Restored Preferences is not taskbar-eligible.' }
     Write-Host 'PASS: preferences is a visible taskbar-eligible native window with dockIcon=false, and minimizes/restores through the single-instance launch path.'
+    if($PaddlePackPath){
+        $pack=(Resolve-Path -LiteralPath $PaddlePackPath).Path
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -File "$PSScriptRoot/test-paddle-plugin-preference.ps1" -WindowHandle ($hwnd.ToInt64()) -AppProcessId $main.Id -PackPath $pack
+        if($LASTEXITCODE -ne 0){throw 'Paddle preference UI smoke failed'}
+    }
 } finally {
     $main.Refresh()
     if (!$main.HasExited) { Stop-Process -Id $main.Id -Force; $main.WaitForExit() }
