@@ -1,4 +1,4 @@
-param([Parameter(Mandatory = $true)][string]$BaselineDir,
+param([string]$BaselineDir,
       [Parameter(Mandatory = $true)][string]$CandidateDir)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
@@ -117,7 +117,7 @@ function Invoke-Version([string]$Version,[string]$ArtifactDir) {
     return @{ version = $Version; setupBytes = $setup[0].Length; executableBytes = $exeBytes; trials = $trials }
 }
 $results = @()
-$results += Invoke-Version '0.4.0' $BaselineDir
+if ($BaselineDir) { $results += Invoke-Version '0.4.0' $BaselineDir }
 $results += Invoke-Version '0.5.0' $CandidateDir
 @{status='collected'; environment='GitHub-hosted Windows VM; empty app profile each trial; process startup only; 100ms polling; no user clipboard, no active hotkey/open/close measurement'; results=$results} |
     ConvertTo-Json -Depth 8 | Set-Content -LiteralPath benchmark.json -Encoding UTF8
