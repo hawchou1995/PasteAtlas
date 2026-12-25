@@ -1,8 +1,8 @@
-# PasteAtlas · 粘贴图谱
+# Paste3000
 
 > 免费、开源、本地优先的剪贴板工作台 · Free, local-first, open-source. Rust · Tauri 2 · React · SQLite.
 
-PasteAtlas is an **independent Apache-2.0 fork of EcoPaste v1.1.0**. The first version adds an original, restrained industrial light/dark theme to its mature clipboard workflow. It is not associated with Hypergryph, Gryphline or Arknights: Endfield. No official game assets are included.
+Paste3000 (formerly PasteAtlas) is an **independent Apache-2.0 fork of EcoPaste v1.1.0**. The first version adds an original, restrained industrial light/dark theme to its mature clipboard workflow. It is not associated with Hypergryph, Gryphline or Arknights: Endfield. No official game assets are included.
 
 ## 明暗主题预览
 
@@ -10,7 +10,7 @@ PasteAtlas is an **independent Apache-2.0 fork of EcoPaste v1.1.0**. The first v
 
 | Paper · 明亮纸白 | Graphite · 深色石墨 |
 |---|---|
-| ![PasteAtlas light theme](docs/screenshots/light.png) | ![PasteAtlas dark theme](docs/screenshots/dark.png) |
+| ![Previous PasteAtlas light theme](docs/screenshots/light.png) | ![Previous PasteAtlas dark theme](docs/screenshots/dark.png) |
 
 ## 0.2.0
 
@@ -23,7 +23,7 @@ PasteAtlas is an **independent Apache-2.0 fork of EcoPaste v1.1.0**. The first v
 
 - 沿用上游的多格式系统剪贴板历史、搜索、分组、收藏、置顶、备注、快捷键与原生预览。
 - 明亮纸白 / 深色石墨 / 系统跟随三种模式；信号黄强调、直角控件、清晰键盘焦点。
-- 独立的 PasteAtlas 应用及数据身份；不会自动扫描或导入 EcoPaste 数据。
+- Paste3000 继承旧 PasteAtlas 应用及数据身份，兼容原备份和升级渠道；不会自动扫描或导入 EcoPaste 数据。
 - 不使用上游更新服务或签名密钥。自动更新暂未启用；通过本仓库发布渠道手动升级。
 - **尚未实现**离线 OCR、AI Provider、MCP、跨设备同步与 Linux 原生支持；均为后续里程碑，不是当前功能承诺。
 
@@ -53,7 +53,7 @@ See [DESIGN.md](DESIGN.md), [ROADMAP.md](ROADMAP.md) and [validation notes](docs
 
 ## Credit & license
 
-Original upstream: [ayangweb/EcoPaste v1.1.0](https://github.com/ayangweb/EcoPaste/tree/v1.1.0), commit 175126926ea89a2165cc85def0309cd5d27e744d. Copyright 2026 ayangweb. Original code retains Apache-2.0 terms; PasteAtlas changes are also Apache-2.0. Git history and LICENSE preserve upstream attribution. Visual references were independently interpreted; trademarks are the property of their respective owners.
+Original upstream: [ayangweb/EcoPaste v1.1.0](https://github.com/ayangweb/EcoPaste/tree/v1.1.0), commit 175126926ea89a2165cc85def0309cd5d27e744d. Copyright 2026 ayangweb. Original code retains Apache-2.0 terms; Paste3000 changes are also Apache-2.0. Git history and LICENSE preserve upstream attribution. Visual references were independently interpreted; trademarks are the property of their respective owners.
 
 ## AI and MCP (0.3.0 candidate)
 

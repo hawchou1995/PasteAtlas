@@ -126,7 +126,7 @@ const BackupExportModal: FC<BackupExportModalProps> = (props) => {
     ].join("");
 
     return await save({
-      defaultPath: `PasteAtlas-Backup-${stamp}.${BACKUP_EXTENSION}`,
+      defaultPath: `Paste3000-Backup-${stamp}.${BACKUP_EXTENSION}`,
       filters: [
         {
           extensions: [BACKUP_EXTENSION],

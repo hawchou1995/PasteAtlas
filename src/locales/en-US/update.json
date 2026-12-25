@@ -12,15 +12,15 @@
     "skip": "Skip This Version"
   },
   "description": {
-    "available": "PasteAtlas {{version}} is available. Current version: {{currentVersion}}. Installation requires your confirmation after download.",
-    "checkError": "PasteAtlas could not check for updates. Please try again later.",
+    "available": "Paste3000 {{version}} is available. Current version: {{currentVersion}}. Installation requires your confirmation after download.",
+    "checkError": "Paste3000 could not check for updates. Please try again later.",
     "checking": "Connecting to the update server. Please wait.",
     "disabled": "Signed updates are not configured in this build ({{currentVersion}}). Check GitHub Releases manually.",
     "downloaded": "The update signature was verified. Save your work and back up history before installing; the app will exit or restart.",
-    "downloading": "Downloading PasteAtlas {{version}}. Please wait.",
+    "downloading": "Downloading Paste3000 {{version}}. Please wait.",
     "error": "Something went wrong while checking or installing the update.",
-    "idle": "Check whether a new PasteAtlas version is available.",
-    "installing": "Installing and restarting PasteAtlas. Please wait.",
+    "idle": "Check whether a new Paste3000 version is available.",
+    "installing": "Installing and restarting Paste3000. Please wait.",
     "latest": "You are already using the latest version, {{currentVersion}}.",
     "skipped": "This version was skipped; you can check manually whenever you want.",
     "updateError": "Something went wrong while updating. Please try again."
@@ -33,7 +33,7 @@
     "title": "Release Notes:"
   },
   "status": {
-    "available": "A new version of PasteAtlas is available!",
+    "available": "A new version of Paste3000 is available!",
     "checkError": "Could not check for updates",
     "checking": "Checking for updates...",
     "disabled": "Signed update channel unavailable",
@@ -42,14 +42,14 @@
     "error": "Update failed",
     "idle": "Software Update",
     "installing": "Installing update",
-    "latest": "PasteAtlas is up to date",
+    "latest": "Paste3000 is up to date",
     "skipped": "Update skipped",
     "updateError": "Update failed"
   },
   "title": {
     "checking": "Software Update",
-    "downloading": "Updating PasteAtlas",
+    "downloading": "Updating Paste3000",
     "idle": "Software Update",
-    "ready": "Updating PasteAtlas"
+    "ready": "Updating Paste3000"
   }
 }

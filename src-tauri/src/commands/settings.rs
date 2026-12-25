@@ -1,4 +1,8 @@
+use std::io::Read;
+use std::path::Path;
+
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::core::Result;
 use crate::settings::{CategoryRule, CompiledRules, Settings, SettingsStore};
@@ -88,6 +92,96 @@ pub async fn update_settings(app: AppHandle, patch: serde_json::Value) -> Result
     Ok(next)
 }
 
+/// Validate a local theme draft without modifying preferences.
+#[tauri::command]
+pub async fn validate_theme_css(css: String) -> Result<crate::settings::ValidatedThemeCss> {
+    crate::settings::validate_theme_css(&css)
+}
+
+fn is_theme_css_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("css"))
+}
+
+fn read_theme_css(reader: impl Read) -> anyhow::Result<String> {
+    let limit = crate::settings::MAX_THEME_CSS_BYTES;
+    let mut css = String::new();
+    reader.take(limit as u64 + 1).read_to_string(&mut css)?;
+    if css.len() > limit {
+        anyhow::bail!("theme CSS exceeds 16 KiB");
+    }
+    Ok(css.trim_start_matches('\u{feff}').to_owned())
+}
+
+/// Read only the local CSS file picked in a native user dialog.
+#[tauri::command]
+pub async fn import_theme_css(app: AppHandle) -> Result<Option<String>> {
+    let Some(selection) = app
+        .dialog()
+        .file()
+        .add_filter("CSS", &["css"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = selection
+        .into_path()
+        .map_err(|_| anyhow::anyhow!("invalid theme file"))?;
+    if !is_theme_css_path(&path) {
+        return Err(anyhow::anyhow!("theme file must end in .css").into());
+    }
+    let css = tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<String> {
+        if !std::fs::symlink_metadata(&path)?.is_file() {
+            anyhow::bail!("theme file must be a regular file");
+        }
+        let file = std::fs::File::open(path)?;
+        if !file.metadata()?.is_file() {
+            anyhow::bail!("theme file must be a regular file");
+        }
+        read_theme_css(file)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    Ok(Some(css))
+}
+
+/// Export a validated draft only to the destination the user selects.
+#[tauri::command]
+pub async fn export_theme_css(app: AppHandle, css: String) -> Result<bool> {
+    crate::settings::validate_theme_css(&css)?;
+    let Some(selection) = app
+        .dialog()
+        .file()
+        .add_filter("CSS", &["css"])
+        .set_file_name("clipboard-theme.css")
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = selection
+        .into_path()
+        .map_err(|_| anyhow::anyhow!("invalid theme destination"))?;
+    if !is_theme_css_path(&path) {
+        return Err(anyhow::anyhow!("theme file must end in .css").into());
+    }
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if !metadata.is_file() => {
+                anyhow::bail!("theme destination must be a regular file")
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+        std::fs::write(path, css)?;
+        Ok(())
+    })
+        .await
+        .map_err(anyhow::Error::from)??;
+    Ok(true)
+}
+
 /// Preview ordered rules against explicitly supplied sample text; no clipboard access.
 #[tauri::command]
 pub async fn preview_category_rules(rules: Vec<CategoryRule>, sample: String) -> Result<Option<usize>> {
@@ -130,5 +224,25 @@ fn apply_reset_side_effects(app: &AppHandle, settings: &Settings) {
 pub(crate) fn emit_settings_updated(app: &AppHandle, settings: &Settings) {
     if let Err(err) = app.emit(SETTINGS_UPDATED_EVENT, settings) {
         log::warn!("emit settings updated event failed: {err}");
+    }
+}
+
+#[cfg(test)]
+mod theme_file_tests {
+    use super::*;
+
+    #[test]
+    fn theme_file_import_bounds_and_encoding() {
+        let css = b"\xef\xbb\xbf:root { --atlas-base: #123; }";
+        assert_eq!(
+            read_theme_css(css.as_slice()).unwrap(),
+            ":root { --atlas-base: #123; }"
+        );
+        let over_limit = vec![b' '; crate::settings::MAX_THEME_CSS_BYTES + 1];
+        assert!(read_theme_css(over_limit.as_slice()).is_err());
+        assert!(read_theme_css(&[0xff_u8][..]).is_err());
+        assert!(is_theme_css_path(Path::new("sample.CSS")));
+        assert!(!is_theme_css_path(Path::new("sample.txt")));
+        assert!(!is_theme_css_path(Path::new("sample.css.exe")));
     }
 }

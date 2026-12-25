@@ -280,7 +280,7 @@ pub fn build_preference_window(app_handle: &AppHandle) -> Result<()> {
         PREFERENCE_WINDOW_LABEL,
         WebviewUrl::App("index.html/#/preference".into()),
     )
-    .title("PasteAtlas Preference")
+    .title("Paste3000 Preference")
     .inner_size(960.0, 600.0)
     .min_inner_size(960.0, 600.0)
     .center()
@@ -313,7 +313,7 @@ pub fn build_update_window(app_handle: &AppHandle) -> Result<()> {
         UPDATE_WINDOW_LABEL,
         WebviewUrl::App("index.html/#/update".into()),
     )
-    .title("PasteAtlas Update")
+    .title("Paste3000 Update")
     .inner_size(520.0, 230.0)
     .min_inner_size(520.0, 230.0)
     .center()
@@ -352,7 +352,7 @@ pub fn build_onboarding_window(app_handle: &AppHandle) -> Result<()> {
         ONBOARDING_WINDOW_LABEL,
         WebviewUrl::App("index.html/#/onboarding".into()),
     )
-    .title("PasteAtlas Onboarding")
+    .title("Paste3000 Onboarding")
     .inner_size(900.0, 600.0)
     .center()
     .resizable(false)

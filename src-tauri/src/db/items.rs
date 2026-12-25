@@ -23,7 +23,7 @@ const LIST_SELECT_ITEM: &str = "SELECT clipboard_items.id, clipboard_items.kind,
      clipboard_items.sub_kind, clipboard_items.group_id, clipboard_items.source_app_id, \
      CASE WHEN clipboard_items.kind = 'text' THEN '' ELSE clipboard_items.content END AS content, \
      clipboard_items.content_hash, \
-     CASE WHEN clipboard_items.kind = 'text' THEN NULL ELSE clipboard_items.search_text END AS search_text, \
+     CASE WHEN clipboard_items.kind IN ('text', 'image') THEN NULL ELSE clipboard_items.search_text END AS search_text, \
      clipboard_items.summary, clipboard_items.file_types, clipboard_items.size, \
      clipboard_items.width, clipboard_items.height, clipboard_items.use_count, \
      clipboard_items.is_favorite, clipboard_items.is_pinned, \
@@ -165,6 +165,13 @@ pub async fn insert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<()> 
     Ok(())
 }
 
+/// Persist a local OCR result only for its still-existing eligible image.
+pub(crate) async fn save_image_ocr_text(pool: &SqlitePool, id: &str, hash: &str, text: &str) -> Result<bool> {
+    let updated = sqlx::query("UPDATE clipboard_items SET search_text = ? WHERE id = ? AND kind = 'image' AND content_hash = ? AND is_sensitive = 0 AND search_text IS NULL")
+        .bind(text).bind(id).bind(hash).execute(pool).await
+        .context("failed to save image OCR index")?;
+    Ok(updated.rows_affected() == 1)
+}
 /// 仅返回项的轻量查询：生产路径走 [`query_items_page`]（顺带返回 total），
 /// 本函数留给单元测试做断言。
 #[cfg(test)]
@@ -922,6 +929,34 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn image_ocr_index_is_searchable_but_not_in_bulk_payload() {
+        let pool = memory_pool().await;
+        let mut image = sample_item("ocr-fixture");
+        image.kind = ClipboardKind::Image;
+        image.content = "synthetic.png".into();
+        image.content_hash = content_hash(ClipboardKind::Image, &image.content);
+        image.search_text = None;
+        insert_item(&pool, &image).await.unwrap();
+        assert!(!save_image_ocr_text(&pool, &image.id, "wrong-hash", "Widget").await.unwrap());
+        assert!(save_image_ocr_text(&pool, &image.id, &image.content_hash, "Widget	Qty
+Box	2").await.unwrap());
+        assert!(!save_image_ocr_text(&pool, &image.id, &image.content_hash, "replacement").await.unwrap());
+        let matches = query_items(&pool, &ClipboardItemQuery { keyword: Some("Widget".into()), ..Default::default() }).await.unwrap();
+        assert_eq!(ids(&matches), ["ocr-fixture"]);
+        assert!(matches[0].search_text.is_none());
+        let saved = find_item_by_id(&pool, &image.id).await.unwrap().unwrap();
+        assert_eq!(saved.search_text.as_deref(), Some("Widget	Qty
+Box	2"));
+        assert_eq!(saved.updated_at, image.updated_at);
+
+        let mut sensitive = sample_item("sensitive-image");
+        sensitive.kind = ClipboardKind::Image;
+        sensitive.is_sensitive = true;
+        sensitive.search_text = None;
+        insert_item(&pool, &sensitive).await.unwrap();
+        assert!(!save_image_ocr_text(&pool, &sensitive.id, &sensitive.content_hash, "Synthetic").await.unwrap());
+    }
     #[tokio::test]
     async fn search_fts_matches_prefix_across_columns() {
         let pool = memory_pool().await;

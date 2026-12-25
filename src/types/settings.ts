@@ -78,6 +78,7 @@ export interface General {
 
 export interface Appearance {
   theme: Theme;
+  customThemeCss: string;
   language: Language;
 }
 
@@ -121,6 +122,7 @@ export interface Capture {
   image: boolean;
   files: boolean;
   maxTextMb: number;
+  imageOcr: boolean;
   maxImageMb: number;
   order: CaptureKind[];
 }

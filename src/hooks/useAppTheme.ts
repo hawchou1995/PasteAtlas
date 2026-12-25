@@ -3,9 +3,9 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useMount, useUnmount } from "ahooks";
 import { type ThemeConfig, theme } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { industrialPalettes, industrialToken } from "@/styles/industrialTheme";
 import type { Theme as SettingsTheme } from "@/types/settings";
 import { log } from "@/utils/log";
-import { industrialPalettes, industrialToken } from "@/styles/industrialTheme";
 
 type ResolvedTheme = "light" | "dark";
 type NativeTheme = ResolvedTheme | null;
@@ -122,10 +122,14 @@ export const useAppTheme = (mode: SettingsTheme): ThemeConfig => {
     const root = document.documentElement;
     root.classList.toggle("dark", resolvedTheme === "dark");
     root.classList.toggle("light", resolvedTheme === "light");
+    root.style.setProperty(
+      "--atlas-focus-primary",
+      industrialPalettes[resolvedTheme].primary,
+    );
     for (const [key, value] of Object.entries(
       industrialPalettes[resolvedTheme],
     )) {
-      root.style.setProperty("--atlas-" + key, value);
+      root.style.setProperty(`--atlas-${key}`, value);
     }
   }, [resolvedTheme]);
 

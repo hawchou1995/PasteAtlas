@@ -16,6 +16,7 @@ import { SponsorQrControl } from "./AboutControls";
 import ActionControl from "./ActionControl";
 import CaptureOrderControl from "./CaptureOrderControl";
 import ClipboardGroupSelectControl from "./ClipboardGroupSelectControl";
+import CustomThemeControl from "./CustomThemeControl";
 import NumberControl from "./NumberControl";
 import PermissionControl from "./PermissionControl";
 import RetentionControl, { resolveRetentionValue } from "./RetentionControl";
@@ -61,6 +62,15 @@ const PreferenceSettingControl: FC<PreferenceSettingControlProps> = (props) => {
   const handleLanguageChange = async (nextLanguage: Language) => {
     await onChange(setting, nextLanguage);
   };
+
+  if (setting.id === "appearance.customThemeCss") {
+    return (
+      <CustomThemeControl
+        css={settings.appearance.customThemeCss ?? ""}
+        disabled={disabled}
+      />
+    );
+  }
 
   switch (setting.control.type) {
     case "sponsorQr":

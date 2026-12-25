@@ -19,9 +19,12 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm tsc
       - run: pnpm test:theme
+      - run: pnpm test:brand
+      - run: node --test scripts/test-mcp-theme.mjs
+      - run: pnpm exec tsx --test scripts/test-reviewed-theme.ts
       - run: node --test scripts/check-preference-update.mjs
       - run: pnpm exec tsx --test scripts/check-update-intent.test.ts
-      - run: node --test integrations/mcp/handoff.test.mjs
+      - run: node --test integrations/mcp/handoff.test.mjs integrations/mcp/collaboration.test.mjs integrations/mcp/packs.test.mjs scripts/test-ocr-export.mjs
       - run: python scripts/test-release-manifest.py
       - run: pnpm build
       - run: pnpm test:routes
@@ -38,5 +41,24 @@ jobs:
           name: PasteAtlas-MCP-stdio
           path: |
             integrations/mcp/pasteatlas-handoff.mjs
+            integrations/mcp/pasteatlas-collaboration.mjs
+            integrations/mcp/packs.mjs
+            integrations/mcp/COLLABORATION.md
+            integrations/mcp/PACKS.md
             integrations/mcp/README.md
           if-no-files-found: error
+  installer-smoke:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: PasteAtlas-Windows-x64-unsigned
+          path: installer
+      - shell: pwsh
+        run: ./scripts/test-installer-smoke.ps1 -ArtifactDirectory installer

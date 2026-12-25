@@ -227,7 +227,7 @@ pub async fn check(app: &AppHandle, mode: CheckMode) -> Result<AppUpdateStatus> 
     if let Some(update) = found {
         if !is_release_download(&update.download_url, &update.version) {
             return Err(AppError::Other(anyhow::anyhow!(
-                "update package is not from the PasteAtlas release channel"
+                "update package is not from the Paste3000 release channel"
             )));
         }
         let metadata = metadata_from_update(&update);

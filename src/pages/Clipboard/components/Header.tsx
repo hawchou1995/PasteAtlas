@@ -191,7 +191,7 @@ const Header: FC = () => {
             src="/logo.png"
           />
           <span className="atlas-wordmark" data-tauri-drag-region>
-            PasteAtlas
+            Paste3000
           </span>
         </div>
         <div className="flex items-center gap-1">

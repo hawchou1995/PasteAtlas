@@ -26,7 +26,7 @@
         "minHeight": 600,
         "minWidth": 360,
         "skipTaskbar": true,
-        "title": "PasteAtlas",
+        "title": "Paste3000",
         "transparent": true,
         "url": "index.html/#/",
         "visible": false,
@@ -46,7 +46,7 @@
     "createUpdaterArtifacts": false,
     "fileAssociations": [
       {
-        "description": "PasteAtlas history backup",
+        "description": "Paste3000 history backup",
         "exportedType": {
           "conformsTo": [
             "public.data"
@@ -57,7 +57,7 @@
           "pasteatlasbak"
         ],
         "mimeType": "application/vnd.pasteatlas.backup",
-        "name": "PasteAtlas Backup",
+        "name": "Paste3000 Backup",
         "role": "Editor"
       }
     ],
@@ -70,10 +70,13 @@
     ],
     "license": "Apache-2.0",
     "licenseFile": "../LICENSE",
-    "resources": [
-      "assets/tray.ico"
-    ],
-    "shortDescription": "PasteAtlas",
+    "resources": {
+      "assets/tray.ico": "assets/tray.ico",
+      "../integrations/mcp/pasteatlas-collaboration.mjs": "mcp/pasteatlas-collaboration.mjs",
+      "../integrations/mcp/packs.mjs": "mcp/packs.mjs"
+    },
+    "shortDescription": "Paste3000",
+
     "targets": [
       "nsis",
       "dmg",

@@ -14,6 +14,7 @@ mod keystroke;
 mod menu;
 #[cfg(target_os = "windows")]
 mod mouse;
+mod ocr;
 mod settings;
 mod shortcut;
 mod tray;
@@ -92,8 +93,16 @@ pub fn run() {
             commands::restart_as_admin,
             commands::read_clipboard,
             commands::preview_ai_input,
+            commands::save_ocr_layout,
+            commands::recognize_clipboard_image,
             commands::run_ai_action,
             commands::export_mcp_handoff,
+            commands::mcp_publish_share,
+            commands::mcp_preview_items,
+            commands::mcp_apply_move,
+            commands::mcp_read_proposal,
+            commands::mcp_finish_proposal,
+            commands::mcp_revoke_share,
             commands::copy_ai_result,
             commands::list_clipboard_items,
             commands::open_external_url,
@@ -157,6 +166,9 @@ pub fn run() {
             commands::get_clipboard_preview_state,
             commands::get_settings,
             commands::preview_category_rules,
+            commands::validate_theme_css,
+            commands::import_theme_css,
+            commands::export_theme_css,
             commands::suspend_global_shortcuts,
             commands::resume_global_shortcuts,
             commands::update_settings,
@@ -199,6 +211,9 @@ pub fn run() {
 
             handle.manage(window::lifecycle::WindowLifecycleManager::new());
             update::init(&handle);
+            if commands::revoke_local_share(&handle).is_err() {
+                log::warn!("could not discard previous local MCP grant");
+            }
 
             let settings = settings::init(&handle).map_err(|err| {
                 log::error!("settings initialization failed: {err:?}");
@@ -329,6 +344,9 @@ pub fn run() {
             // 退出前保存所有窗口几何，兜住「调整大小后不关窗直接退出」的场景。
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 window::save_all_window_states(app_handle);
+                if commands::revoke_local_share(app_handle).is_err() {
+                    log::warn!("could not revoke local MCP grant before exit");
+                }
             }
         });
 }

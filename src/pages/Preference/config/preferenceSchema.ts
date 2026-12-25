@@ -74,6 +74,15 @@ export const preferenceTabs: PreferenceTab[] = [
           },
           {
             control: { type: "switch" },
+            id: "capture.imageOcr",
+            keywords: ["ocr", "image", "local"],
+            path: ["clipboard", "capture", "imageOcr"],
+            value: (settings) => {
+              return settings.clipboard.capture.imageOcr;
+            },
+          },
+          {
+            control: { type: "switch" },
             id: "capture.files",
             keywords: ["file", "folder", "path"],
             path: ["clipboard", "capture", "files"],
@@ -542,6 +551,11 @@ export const preferenceTabs: PreferenceTab[] = [
             value: (settings) => {
               return settings.appearance.theme;
             },
+          },
+          {
+            control: { type: "action" },
+            id: "appearance.customThemeCss",
+            keywords: ["theme", "css", "custom", "skin"],
           },
           {
             control: {

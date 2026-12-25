@@ -6,7 +6,7 @@
     "lastChecked": "上次检查：{{date}}",
     "neverChecked": "尚未检查",
     "sponsor": "赞赏支持",
-    "sponsorHint": "如果 PasteAtlas 帮到了你，可以给项目一点支持。",
+    "sponsorHint": "如果 Paste3000 帮到了你，可以给项目一点支持。",
     "sponsorQrAlt": "赞赏二维码",
     "statusUnknown": "更新状态暂不可用",
     "updateAvailable": "可更新至 {{version}}"
@@ -15,7 +15,7 @@
     "export": {
       "confirmPassword": "确认密码",
       "confirmRequired": "请再次输入备份密码",
-      "encryptedHint": "备份会用你输入的密码加密。PasteAtlas 不会保存密码，忘记后无法恢复。",
+      "encryptedHint": "备份会用你输入的密码加密。Paste3000 不会保存密码，忘记后无法恢复。",
       "modeEncrypted": "加密备份（推荐）",
       "modePlain": "明文备份",
       "ok": "选择保存位置",
@@ -29,11 +29,11 @@
       "plainConfirmRequired": "请确认明文备份风险",
       "plainWarning": "任何拿到文件的人都可以直接读取备份内容。",
       "plainWarningTitle": "明文备份不受密码保护",
-      "title": "导出 PasteAtlas 备份"
+      "title": "导出 Paste3000 备份"
     },
-    "fileFilter": "PasteAtlas 备份",
+    "fileFilter": "Paste3000 备份",
     "import": {
-      "fileFallback": "PasteAtlas 备份文件",
+      "fileFallback": "Paste3000 备份文件",
       "ok": "导入",
       "overwriteConfirm": "我已阅读风险提示，确认覆盖当前数据",
       "overwriteConfirmRequired": "请确认覆盖导入风险",
@@ -42,11 +42,11 @@
       "overwriteWarning": "覆盖导入会立即替换已选择的当前数据。合并导入更适合日常恢复；只有确定要以备份为准时再选择覆盖。",
       "password": "备份密码",
       "passwordRequired": "请输入备份密码",
-      "pickTitle": "选择 PasteAtlas 备份",
+      "pickTitle": "选择 Paste3000 备份",
       "strategy": "导入方式",
       "strategyMerge": "合并导入",
       "strategyOverwrite": "覆盖导入",
-      "title": "导入 PasteAtlas 备份",
+      "title": "导入 Paste3000 备份",
       "typeEncrypted": "加密备份，导入时需要密码",
       "typePlain": "未加密备份"
     },
@@ -90,7 +90,7 @@
         "title": "外观与语言"
       },
       "backup": {
-        "description": "导出或导入 PasteAtlas 备份包。",
+        "description": "导出或导入 Paste3000 备份包。",
         "title": "备份迁移"
       },
       "capture": {
@@ -149,7 +149,7 @@
       "about": {
         "checkUpdates": {
           "controlLabel": "检查更新",
-          "description": "检查 PasteAtlas 是否有可用的新版本。",
+          "description": "检查 Paste3000 是否有可用的新版本。",
           "title": "检查更新"
         },
         "github": {
@@ -157,7 +157,7 @@
           "title": "GitHub"
         },
         "sponsor": {
-          "description": "如果 PasteAtlas 帮到了你，可以给项目一点支持。",
+          "description": "如果 Paste3000 帮到了你，可以给项目一点支持。",
           "title": "赞赏支持"
         }
       },
@@ -193,6 +193,29 @@
         }
       },
       "appearance": {
+        "customThemeCss": {
+          "apply": "应用主题",
+          "dark": "深色",
+          "description": "使用安全的本地 CSS 变量自定义剪贴板外观。",
+          "edit": "编辑主题",
+          "example": "示例",
+          "export": "导出 CSS",
+          "help": "支持 :root、.light、.dark 规则块与已公开的 --atlas-* 主题变量。颜色使用十六进制，尺寸限制在安全范围内。主题不影响弹窗和设置页面。预览仅使用示例内容。",
+          "import": "导入 CSS",
+          "importError": "请选择不超过 16 KiB 的 .css 文件。",
+          "invalid": "CSS 变量、值或语法不受支持，请参照示例。",
+          "light": "浅色",
+          "preview": "效果预览",
+          "reset": "重置草稿",
+          "sample": "示例剪贴板文本",
+          "sampleHeading": "剪贴板主题",
+          "sampleSelected": "选中的示例",
+          "sampleStatus": "示例状态",
+          "title": "自定义主题（CSS）",
+          "tooLarge": "主题内容不能超过 16 KiB。",
+          "valid": "主题有效。点击应用保存。",
+          "validating": "正在本地校验…"
+        },
         "fileMaxCount": {
           "description": "限制文件记录在列表卡片中最多显示的文件数量。",
           "title": "文件最多显示数量"
@@ -202,7 +225,7 @@
           "title": "图片最大显示高度"
         },
         "language": {
-          "description": "切换 PasteAtlas 的界面语言。",
+          "description": "切换 Paste3000 的界面语言。",
           "options": {
             "en-US": "English",
             "zh-CN": "简体中文"
@@ -252,6 +275,10 @@
           "description": "关闭后，剪贴板中的图片不会进入历史。",
           "title": "图片"
         },
+        "imageOcr": {
+          "description": "自动识别新收录的非敏感图片，限 Windows 本机 OCR、12 MB / 1200 万像素、最多 3 个排队任务。不联网；关闭保留已索引文字，不再识别新图片。",
+          "title": "本地图片 OCR"
+        },
         "maxImageMb": {
           "description": "图片超过此大小时不会进入历史。设为 0 表示不限制。",
           "title": "图片最大收录大小"
@@ -276,26 +303,26 @@
       },
       "control": {
         "autoStart": {
-          "description": "登录系统后自动启动 PasteAtlas。",
+          "description": "登录系统后自动启动 Paste3000。",
           "macos": {
-            "description": "登录后自动启动 PasteAtlas。",
+            "description": "登录后自动启动 Paste3000。",
             "title": "登录时启动"
           },
           "title": "开机启动",
           "windows": {
-            "description": "登录后自动启动 PasteAtlas。",
+            "description": "登录后自动启动 Paste3000。",
             "title": "开机启动"
           }
         },
         "dockIcon": {
-          "description": "在系统桌面栏显示 PasteAtlas 图标。",
+          "description": "在系统桌面栏显示 Paste3000 图标。",
           "macos": {
-            "description": "在程序坞显示 PasteAtlas 图标。",
+            "description": "在程序坞显示 Paste3000 图标。",
             "title": "程序坞图标"
           },
           "title": "桌面栏图标",
           "windows": {
-            "description": "在任务栏显示 PasteAtlas 图标。",
+            "description": "在任务栏显示 Paste3000 图标。",
             "title": "任务栏图标"
           }
         },
@@ -305,14 +332,14 @@
           "title": "重新打开引导"
         },
         "trayIcon": {
-          "description": "在系统状态栏显示 PasteAtlas 图标。",
+          "description": "在系统状态栏显示 Paste3000 图标。",
           "macos": {
-            "description": "在菜单栏显示 PasteAtlas 图标。",
+            "description": "在菜单栏显示 Paste3000 图标。",
             "title": "菜单栏图标"
           },
           "title": "状态栏图标",
           "windows": {
-            "description": "在系统托盘显示 PasteAtlas 图标。",
+            "description": "在系统托盘显示 Paste3000 图标。",
             "title": "系统托盘图标"
           }
         }
@@ -487,7 +514,7 @@
           "title": "辅助功能访问权限"
         },
         "adminRestartConfirm": {
-          "content": "PasteAtlas 需要以管理员权限重启后，此设置才会生效。Windows 可能会弹出用户账户控制确认窗口。",
+          "content": "Paste3000 需要以管理员权限重启后，此设置才会生效。Windows 可能会弹出用户账户控制确认窗口。",
           "ok": "重启",
           "title": "需要重启"
         },
@@ -496,7 +523,7 @@
           "title": "完全磁盘访问权限"
         },
         "runAsAdministrator": {
-          "description": "用于以管理员权限重启 PasteAtlas，并在需要时让后续启动保持提权运行。",
+          "description": "用于以管理员权限重启 Paste3000，并在需要时让后续启动保持提权运行。",
           "title": "管理员权限启动"
         }
       },
@@ -560,7 +587,7 @@
           "title": "打开偏好设置窗口"
         },
         "winV": {
-          "description": "按 Win+V 唤起 PasteAtlas，替代 Windows 系统剪贴板历史面板。",
+          "description": "按 Win+V 唤起 Paste3000，替代 Windows 系统剪贴板历史面板。",
           "title": "接管 Win+V"
         }
       },

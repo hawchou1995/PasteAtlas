@@ -356,6 +356,20 @@ export const previewAiInput = async (id: string) => {
   );
 };
 
+export const saveOcrLayout = async (id: string) => {
+  return await call<boolean>(
+    TAURI_COMMAND.SAVE_OCR_LAYOUT,
+    "commands:labels.saveOcrLayout",
+    { id },
+  );
+};
+export const recognizeClipboardImage = async (id: string) => {
+  return await call<string>(
+    TAURI_COMMAND.RECOGNIZE_CLIPBOARD_IMAGE,
+    "commands:labels.recognizeClipboardImage",
+    { id },
+  );
+};
 export const runAiAction = async (
   id: string,
   expected: string,
@@ -521,7 +535,118 @@ export const updateSettings = (patch: SettingsPatch) => {
   );
 };
 
+export interface ValidatedThemeCss {
+  light: Record<string, string>;
+  dark: Record<string, string>;
+}
+
+/** Invalid partial drafts are normal while typing; report them in the editor. */
+export const validateThemeCss = (css: string) => {
+  return invoke<ValidatedThemeCss>(TAURI_COMMAND.VALIDATE_THEME_CSS, { css });
+};
+
+/** Opens a native file picker; no caller-supplied path. */
+export const importThemeCss = () => {
+  return invoke<string | null>(TAURI_COMMAND.IMPORT_THEME_CSS);
+};
+
+/** Opens a native save dialog for an explicitly requested validated draft. */
+export const exportThemeCss = (css: string) => {
+  return call<boolean>(
+    TAURI_COMMAND.EXPORT_THEME_CSS,
+    "commands:labels.exportThemeCss",
+    { css },
+  );
+};
+
 /** Preview draft category rules locally against an explicitly entered synthetic sample. */
+export type McpProposalAction =
+  | { kind: "createGroup"; name: string }
+  | { kind: "renameGroup"; groupId: string; name: string }
+  | { kind: "moveItems"; itemIds: string[]; groupId: string }
+  | { kind: "categoryRule"; groupId: string; name: string; pattern: string }
+  | { kind: "theme"; name: string; css: string }
+  | { kind: "extensionPack"; manifest: unknown }
+  | {
+      kind: "plugin";
+      name: string;
+      version: string;
+      pluginKind: string;
+      description: string;
+    };
+
+export interface McpProposal {
+  format: string;
+  id: string;
+  grantId: string;
+  createdAt: number;
+  action: McpProposalAction;
+}
+
+export interface McpSharedItem {
+  id: string;
+  groupId: string;
+  kind: "text" | "imageOcr";
+  text: string;
+}
+
+export interface McpReviewedItem {
+  item: McpSharedItem;
+  contentHash: string;
+  sourceId: string;
+}
+
+export interface McpProposalReview {
+  proposal: McpProposal;
+  items: McpSharedItem[];
+}
+
+export const mcpPreviewItems = (groupId: string) =>
+  call<McpReviewedItem[]>(
+    TAURI_COMMAND.MCP_PREVIEW_ITEMS,
+    "commands:labels.mcpCollaboration",
+    { groupId },
+  );
+
+export const mcpApplyMove = (expected: McpProposal) =>
+  call<void>(TAURI_COMMAND.MCP_APPLY_MOVE, "commands:labels.mcpCollaboration", {
+    expected,
+  });
+
+export interface McpShareSetup {
+  expiresAt: number;
+  command: string;
+  args: string[];
+}
+
+export const mcpPublishShare = (
+  expectedGroups: { id: string; name: string }[],
+  items: McpReviewedItem[],
+) =>
+  call<McpShareSetup>(
+    TAURI_COMMAND.MCP_PUBLISH_SHARE,
+    "commands:labels.mcpCollaboration",
+    { expectedGroups, items },
+  );
+
+export const mcpReadProposal = () =>
+  call<McpProposalReview | null>(
+    TAURI_COMMAND.MCP_READ_PROPOSAL,
+    "commands:labels.mcpCollaboration",
+  );
+
+export const mcpFinishProposal = (expected: McpProposal) =>
+  call<void>(
+    TAURI_COMMAND.MCP_FINISH_PROPOSAL,
+    "commands:labels.mcpCollaboration",
+    { expected },
+  );
+
+export const mcpRevokeShare = () =>
+  call<void>(
+    TAURI_COMMAND.MCP_REVOKE_SHARE,
+    "commands:labels.mcpCollaboration",
+  );
 export const previewCategoryRules = (rules: CategoryRule[], sample: string) => {
   return call<number | null>(
     TAURI_COMMAND.PREVIEW_CATEGORY_RULES,
