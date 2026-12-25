@@ -76,19 +76,43 @@ function Find-FileNameValue {
     if($exact.Count -eq 1){return $exact[0]}
     if($matches.Count -eq 1){return $matches[0]}
 }
-try{
-    $fileName=Wait-For {Find-FileNameValue} 'native File name input' 45
-}catch{
-    Write-Host ('Dialog name: '+$dialog.Current.Name+' class: '+$dialog.Current.ClassName)
-    $dialog.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)|ForEach-Object{
-      if($_.Current.ControlType -in @([Windows.Automation.ControlType]::Edit,[Windows.Automation.ControlType]::ComboBox,[Windows.Automation.ControlType]::Button)){
-        Write-Host ('UIA '+$_.Current.ControlType.ProgrammaticName+' id='+$_.Current.AutomationId+' name='+$_.Current.Name)
-      }
-    }
-    throw
+$fileName=$null
+try{$fileName=Wait-For {Find-FileNameValue} 'native File name input' 8}catch{}
+if($fileName){
+    $fileName.value.SetValue((Resolve-Path -LiteralPath $PackPath).Path)
+    Invoke-Button $dialog 'Open'
+}else{
+    # Some Windows Common Item Dialog providers omit the bottom controls from
+    # UIA. Use the File name accelerator only while the exact known modal is
+    # the verified foreground window on the disposable guest.
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PaddleDialogFocus {
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+ [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
-$fileName.value.SetValue((Resolve-Path -LiteralPath $PackPath).Path)
-Invoke-Button $dialog 'Open'
+'@
+    $target=[IntPtr]$dialog.Current.NativeWindowHandle
+    if($target -eq [IntPtr]::Zero -or $dialog.Current.ProcessId -ne $AppProcessId){throw 'Unexpected dialog identity'}
+    [void][PaddleDialogFocus]::SetForegroundWindow($target)
+    Start-Sleep -Milliseconds 350
+    function Require-ModalForeground {
+        if([PaddleDialogFocus]::GetForegroundWindow() -ne $target){throw 'File picker lost verified foreground; no input sent'}
+    }
+    Require-ModalForeground
+    [Windows.Forms.SendKeys]::SendWait('%n')
+    Start-Sleep -Milliseconds 250
+    Require-ModalForeground
+    [Windows.Forms.SendKeys]::SendWait('^a')
+    $path=(Resolve-Path -LiteralPath $PackPath).Path
+    if($path -match '[+^%~(){}\[\]]'){throw 'Unexpected special characters in CI fixture path'}
+    Require-ModalForeground
+    [Windows.Forms.SendKeys]::SendWait($path)
+    Require-ModalForeground
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+}
 [void](Wait-For {Find-Named $root 'Verified Small'} 'Verified Small status' 60)
 $worker=Join-Path $env:LOCALAPPDATA 'app.pasteatlas.desktop\prod\plugins\official-paddle-ocr\small\paste3000-ocr-paddle.exe'
 if(!(Test-Path -LiteralPath $worker -PathType Leaf) -or (Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'f8625ed1c2c535c1260eeabb49eedc1a581fe9ad93ae20c861c5361622829ca0'){throw 'Installed worker not matched'}
