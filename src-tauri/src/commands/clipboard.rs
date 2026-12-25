@@ -1386,29 +1386,6 @@ pub async fn clear_clipboard_items(
     Ok(outcome.removed)
 }
 
-/// Preview or explicitly apply the local, reversible HTML history maintenance.
-#[tauri::command]
-pub async fn maintain_html_history(
-    app: AppHandle,
-    db: State<'_, DatabaseState>,
-    undo: bool,
-    apply: bool,
-) -> Result<u64> {
-    let pool = db.pool().await;
-    let count = if undo {
-        crate::db::html_repair::undo(&pool, apply).await?
-    } else {
-        crate::db::html_repair::repair(&pool, apply).await?
-    };
-    if apply && count != 0 {
-        // Reuse the existing maintenance refresh path; the row count is unchanged.
-        if let Err(err) = app.emit(CLIPBOARD_UPDATED_EVENT, serde_json::json!({"cleanup": 0})) {
-            log::warn!("emit history repair refresh failed: {err}");
-        }
-    }
-    Ok(count)
-}
-
 /// 更新备注（薄封装）。`note = None` 或空串清空备注；空串归一化为 None，
 /// 保证「无备注」在库里只有一种表示（NULL），避免后续筛选/展示判别两套逻辑。
 ///

@@ -48,7 +48,6 @@ export const TAURI_COMMAND = {
   LIST_ALL_APPS: "list_all_apps",
   LIST_CLIPBOARD_GROUPS: "list_clipboard_groups",
   LIST_CLIPBOARD_ITEMS: "list_clipboard_items",
-  MAINTAIN_HTML_HISTORY: "maintain_html_history",
   MCP_APPLY_MOVE: "mcp_apply_move",
   MCP_FINISH_PROPOSAL: "mcp_finish_proposal",
   MCP_PREVIEW_ITEMS: "mcp_preview_items",

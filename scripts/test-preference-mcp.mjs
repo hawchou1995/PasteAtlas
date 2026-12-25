@@ -30,6 +30,8 @@ test("MCP collaboration is a first-level, searchable preference action", () => {
 test("retired HTML history maintenance is absent from preferences and its action handler", () => {
   assert.doesNotMatch(schema, /localData\.(repairHtml|undoHtmlRepair)/);
   assert.doesNotMatch(action, /maintainHtmlHistory|confirmHtmlMaintenance/);
+  assert.doesNotMatch(read("src-tauri/src/lib.rs"), /commands::maintain_html_history/);
+  assert.doesNotMatch(read("src/commands/index.ts"), /maintainHtmlHistory/);
   for (const language of ["zh-CN", "en-US"]) {
     const { schema: locale } = JSON.parse(
       read(`src/locales/${language}/preferences.json`),

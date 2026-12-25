@@ -130,7 +130,6 @@ pub fn run() {
             commands::toggle_clipboard_item_pinned,
             commands::delete_clipboard_item,
             commands::clear_clipboard_items,
-            commands::maintain_html_history,
             commands::update_clipboard_item_note,
             commands::update_clipboard_item_group,
             commands::open_clipboard_item_link,
