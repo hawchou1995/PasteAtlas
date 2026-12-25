@@ -26,6 +26,7 @@ While the grant is active, the agent can:
   The app validates with its bounded Rust regex engine. Preview a synthetic
   sample locally before applying. Rules apply only to future non-sensitive
   captures, not existing history or manually grouped items.
+- draft_extension_pack validates a data-only pack against the current app version and queues its canonical manifest for review. preview_extension_pack validates and previews only a caller-supplied synthetic fixture; no model execution or arbitrary code. See PACKS.md.
 - draft_theme, draft_plugin: submit inert draft text/metadata. The initial
   collaboration release supports review/dismiss only; these are not installed,
   executed or applied by the helper.
@@ -65,10 +66,10 @@ No direct database or history access is provided to a client.
 
 Synthetic tests:
 
-    node --test integrations/mcp/handoff.test.mjs integrations/mcp/collaboration.test.mjs
+    node --test integrations/mcp/handoff.test.mjs integrations/mcp/collaboration.test.mjs integrations/mcp/packs.test.mjs
 
 The stdio tests use temporary invented metadata and grant files only; they never
 open an app profile or real clipboard. Native Rust tests cover scope, expiry
 and regex validation. The helper is packaged as the app resource
-mcp/pasteatlas-collaboration.mjs on Windows/macOS; platform packaging and
+mcp/pasteatlas-collaboration.mjs alongside mcp/packs.mjs on Windows/macOS; platform packaging and
 actual native UI still require CI / desktop verification.

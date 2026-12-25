@@ -3,6 +3,7 @@ import { constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpat
 import { basename, isAbsolute, join, normalize } from "node:path";
 import { randomUUID } from "node:crypto";
 import { TextDecoder } from "node:util";
+import { validatePack, dryRunPack } from "./packs.mjs";
 
 const [,, directory, ...extra] = process.argv;
 const MAX = 64 * 1024, TTL = 10 * 60 * 1000, MAX_GROUPS = 32, MAX_ITEMS = 8, MAX_ITEM_BYTES = 512;
@@ -38,7 +39,8 @@ function readFixed(file){
 }
 function share(){
   const s=readFixed(join(root(),"share.json"));
-  if(!exact(s,["format","grantId","expiresAt","groups","items"])||s.format!=="pasteatlas.mcp-share.v1"||!uuid(s.grantId)
+  if(!exact(s,["format","grantId","expiresAt","appVersion","groups","items"])||s.format!=="pasteatlas.mcp-share.v1"||!uuid(s.grantId)
+    ||typeof s.appVersion!=="string"||!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(s.appVersion)
     ||!Number.isSafeInteger(s.expiresAt)||s.expiresAt<=Date.now()||s.expiresAt>Date.now()+TTL
     ||!Array.isArray(s.groups)||s.groups.length>MAX_GROUPS
     ||!s.groups.every(g=>exact(g,["id","name"])&&uuid(g.id)&&name(g.name))
@@ -59,6 +61,8 @@ const fields = {
   draft_rename_group: ["Propose a new name for one shared group; never apply automatically.",schema({groupId:str(36),name:str(32)})],
   draft_category_rule: ["Propose a new regex rule targeting a shared group; app validates and owner reviews. No regex evaluation here.",schema({groupId:str(36),name:str(32),pattern:str(512)})],
   draft_theme: ["Submit inert CSS text for manual review by the app. No automatic installation or evaluation.",schema({name:str(32),css:str(4096)})],
+  draft_extension_pack: ["Validate a declarative extension manifest against the current app version; submit an inert canonical pack for owner review. No installation.",schema({manifest:{type:"object"}})],
+  preview_extension_pack: ["Validate and dry-run a declarative pack using only a caller-supplied synthetic fixture; never read clipboard or run arbitrary code.",schema({manifest:{type:"object"},fixture:{type:"object"}})],
   draft_plugin: ["Propose metadata for a declarative plugin only; no code, scripts, file paths or installation.",schema({name:str(32),version:str(40),kind:{enum:["theme","categoryRules","textTransform","workflow"]},description:str(512)})],
 };
 const send=v=>process.stdout.write(JSON.stringify(v)+"\n");
@@ -77,6 +81,11 @@ function proposal(tool,a,s){
   if(tool==="draft_rename_group"&&exact(a,["groupId","name"])&&shared(a.groupId)&&name(a.name))return {kind:"renameGroup",groupId:a.groupId,name:a.name};
   if(tool==="draft_category_rule"&&exact(a,["groupId","name","pattern"])&&shared(a.groupId)&&name(a.name)&&bounded(a.pattern,512))return {kind:"categoryRule",groupId:a.groupId,name:a.name,pattern:a.pattern};
   if(tool==="draft_theme"&&exact(a,["name","css"])&&name(a.name)&&bounded(a.css,4096))return {kind:"theme",name:a.name,css:a.css};
+  if(tool==="draft_extension_pack"&&exact(a,["manifest"])&&record(a.manifest)){
+    const manifest=validatePack(a.manifest,{appVersion:s.appVersion});
+    if(Buffer.byteLength(JSON.stringify(manifest),"utf8")<=32*1024)return {kind:"extensionPack",manifest};
+    return null;
+  }
   if(tool==="draft_plugin"&&exact(a,["name","version","kind","description"])&&name(a.name)
     &&typeof a.version==="string"&&/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(a.version)
     &&["theme","categoryRules","textTransform","workflow"].includes(a.kind)&&bounded(a.description,512))
@@ -95,7 +104,7 @@ function handle(line){
     phase="negotiated";return result(id,{protocolVersion:VERSIONS.includes(params.protocolVersion)?params.protocolVersion:VERSIONS[0],capabilities:{tools:{listChanged:false}},serverInfo:{name:"pasteatlas-collaboration",version:"0.4.0"}});
   }
   if(phase!=="ready")return error(id,-32000,"MCP session not initialized");
-  if(method==="tools/list")return result(id,{tools:Object.entries(fields).map(([name,[description,inputSchema]])=>({name,description,inputSchema,annotations:{readOnlyHint:name.startsWith("list_")||name==="search_shared_items",destructiveHint:false,idempotentHint:name.startsWith("list_")||name==="search_shared_items",openWorldHint:false}}))});
+  if(method==="tools/list")return result(id,{tools:Object.entries(fields).map(([name,[description,inputSchema]])=>({name,description,inputSchema,annotations:{readOnlyHint:name.startsWith("list_")||name==="search_shared_items"||name==="preview_extension_pack",destructiveHint:false,idempotentHint:name.startsWith("list_")||name==="search_shared_items"||name==="preview_extension_pack",openWorldHint:false}}))});
   if(method!=="tools/call")return error(id,-32601,"Method not supported");
   if(!record(params)||!Object.hasOwn(fields,params.name))return error(id,-32602,"Unknown tool");
   const a=params.arguments??{};
@@ -107,6 +116,10 @@ function handle(line){
       if(!exact(a,["query"])||!bounded(a.query,128))return deny(id);
       const query=a.query.toLowerCase();
       return content(id,s.items.filter(item=>item.text.toLowerCase().includes(query)));
+    }
+    if(params.name==="preview_extension_pack"){
+      if(!exact(a,["manifest","fixture"])||!record(a.manifest)||!record(a.fixture))return deny(id);
+      return content(id,dryRunPack(a.manifest,a.fixture,{appVersion:s.appVersion}));
     }
     const action=proposal(params.name,a,s);if(!action)return deny(id);
     // Recheck live consent, then create exclusive slot; stale grant is rejected by app on review.

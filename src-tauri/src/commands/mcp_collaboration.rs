@@ -63,6 +63,7 @@ struct Share {
     format: String,
     grant_id: String,
     expires_at: i64,
+    app_version: String,
     groups: Vec<SharedGroup>,
     items: Vec<SharedItem>,
 }
@@ -75,6 +76,7 @@ enum Action {
     MoveItems { item_ids: Vec<String>, group_id: String },
     CategoryRule { group_id: String, name: String, pattern: String },
     Theme { name: String, css: String },
+    ExtensionPack { manifest: serde_json::Value },
     Plugin { name: String, version: String, plugin_kind: String, description: String },
 }
 
@@ -243,11 +245,27 @@ fn remove_slot(path: &Path) -> Result<()> {
     }
 }
 
+fn stable_version(value: &str) -> bool {
+    value.split('.').count() == 3
+        && value.split('.').all(|p| !p.is_empty() && p.len() <= 6 && p.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// Review-only envelope check. The helper validates the canonical manifest.
+/// No native application is available until a complete independent native validator exists.
+fn inert_pack(manifest: &serde_json::Value) -> bool {
+    let Some(obj) = manifest.as_object() else { return false; };
+    let keys = ["format", "id", "name", "version", "compatibility", "kind", "permissions", "payload"];
+    obj.len() == keys.len() && keys.iter().all(|k| obj.contains_key(*k))
+        && obj.get("format").and_then(|v| v.as_str()) == Some("paste3000.pack.v1")
+        && obj.get("kind").and_then(|v| v.as_str()).is_some_and(|kind| matches!(kind, "theme" | "category-rules" | "text-transform" | "workflow"))
+        && serde_json::to_vec(manifest).is_ok_and(|bytes| bytes.len() <= 32 * 1024)
+}
 fn validate_share(share: &Share, current: i64) -> Result<()> {
     if share.format != SHARE_FORMAT
         || !uuid(&share.grant_id)
         || share.expires_at <= current
         || share.expires_at > current + TTL_MS
+        || !stable_version(&share.app_version)
         || share.groups.len() > 32
         || share.groups.iter().any(|g| !uuid(&g.id) || !safe_name(&g.name))
         || share.items.len() > MAX_ITEMS
@@ -287,6 +305,7 @@ fn validate_proposal(p: &Proposal, s: &Share, current: i64) -> Result<()> {
         }
         // These are inert drafts, never applied by this module.
         Action::Theme { name, css } => safe_name(name) && bounded(css, 4096),
+        Action::ExtensionPack { manifest } => inert_pack(manifest),
         Action::Plugin { name, version, plugin_kind, description } => {
             safe_name(name)
                 && version.split('.').count() == 3
@@ -343,6 +362,7 @@ pub async fn mcp_publish_share(
         format: SHARE_FORMAT.to_owned(),
         grant_id: uuid::Uuid::new_v4().to_string(),
         expires_at: now() + TTL_MS,
+        app_version: app.package_info().version.to_string(),
         groups: selected,
         items,
     };
@@ -498,6 +518,7 @@ mod tests {
             format: SHARE_FORMAT.into(),
             grant_id: uuid::Uuid::new_v4().to_string(),
             expires_at: 60_000,
+            app_version: "0.4.0".into(),
             groups: vec![SharedGroup { id: g.clone(), name: "Synthetic group".into() }],
             items: vec![],
         };

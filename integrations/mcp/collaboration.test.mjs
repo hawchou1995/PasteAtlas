@@ -19,7 +19,7 @@ const init = req(1, "initialize", {protocolVersion: "2025-11-25"});
 const ready = {jsonrpc: "2.0", method: "notifications/initialized"};
 const call = (id, name, args = {}) => req(id, "tools/call", {name, arguments: args});
 const grant = (overrides = {}) => {
-  writeFileSync(leasePath, JSON.stringify({format:"pasteatlas.mcp-share.v1",grantId,expiresAt:Date.now()+60_000,groups:[{id:groupId,name:"Synthetic Parts"}],items:[],...overrides}));
+  writeFileSync(leasePath, JSON.stringify({format:"pasteatlas.mcp-share.v1",grantId,expiresAt:Date.now()+60_000,appVersion:"0.4.0",groups:[{id:groupId,name:"Synthetic Parts"}],items:[],...overrides}));
 };
 function run(...lines) {
   const result = spawnSync(process.execPath, [script,dir], {input:[init,ready,...lines].map(JSON.stringify).join("\n")+"\n",encoding:"utf8",timeout:5000});
@@ -115,5 +115,25 @@ test("search only reviewed snapshot, deny oversized or unsafe entries and out-of
     grant({items:[unsafe]});
     assert.equal(run(call(2,"list_shared_items"))[0].result.isError,true);
   }
+});
+test("extension pack is validated and previewed locally, then queued as inert canonical draft",()=>{
+  grant();
+  const manifest={format:"paste3000.pack.v1",id:"synthetic.clean",name:"Synthetic cleaner",version:"1.0.0",
+    compatibility:{min:"0.4.0",maxExclusive:"1.0.0"},kind:"text-transform",permissions:["text:transform"],
+    payload:{operations:["trim","uppercase"]}};
+  const [invalid, preview, queued]=run(
+    call(2,"draft_extension_pack",{manifest:{...manifest,payload:{operations:["shell"]}}}),
+    call(3,"preview_extension_pack",{manifest,fixture:{text:" synthetic "}}),
+    call(4,"draft_extension_pack",{manifest}));
+  assert.equal(invalid.result.isError,true);
+  assert.equal(preview.result.isError,false);
+  assert.equal(response(preview).applied,false);
+  assert.equal(queued.result.isError,false);
+  const p=JSON.parse(readFileSync(pendingPath,"utf8"));
+  assert.equal(p.action.kind,"extensionPack");
+  assert.deepEqual(p.action.manifest,manifest);
+  unlinkSync(pendingPath);
+  grant({appVersion:"0.3.2"});
+  assert.equal(run(call(2,"draft_extension_pack",{manifest}))[0].result.isError,true);
 });
 process.on("exit",()=>{if(existsSync(root)) rmSync(root,{recursive:true,force:true});});

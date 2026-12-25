@@ -559,6 +559,7 @@ export type McpProposalAction =
   | { kind: "moveItems"; itemIds: string[]; groupId: string }
   | { kind: "categoryRule"; groupId: string; name: string; pattern: string }
   | { kind: "theme"; name: string; css: string }
+  | { kind: "extensionPack"; manifest: unknown }
   | {
       kind: "plugin";
       name: string;
