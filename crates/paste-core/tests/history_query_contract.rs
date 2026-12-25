@@ -64,8 +64,8 @@ fn list_and_count_share_bound_predicates_but_not_order_or_page() {
     let prepared = PreparedHistoryQuery::new(&q);
     let page = prepared.page();
     let count = prepared.count();
-    let page_sql = page.sql();
-    let count_sql = count.sql();
+    let page_sql = page.sql().as_str().to_owned();
+    let count_sql = count.sql().as_str().to_owned();
     let page_where = page_sql.split_once(" WHERE 1 = 1").unwrap().1;
     let page_filters = page_where.split_once(" ORDER BY ").unwrap().0;
     let count_filters = count_sql.split_once(" WHERE 1 = 1").unwrap().1;
@@ -84,7 +84,8 @@ fn list_and_count_share_bound_predicates_but_not_order_or_page() {
     assert!(!count_sql.contains("OFFSET"));
 
     let by_id = list_item_by_id_query("fixture'id");
-    assert!(!by_id.sql().contains("fixture'id"));
-    assert!(by_id.sql().ends_with(" WHERE clipboard_items.id = ?"));
-    assert!(page_sql.starts_with(by_id.sql().split_once(" WHERE ").unwrap().0));
+    let by_id_sql = by_id.sql().as_str().to_owned();
+    assert!(!by_id_sql.contains("fixture'id"));
+    assert!(by_id_sql.ends_with(" WHERE clipboard_items.id = ?"));
+    assert!(page_sql.starts_with(by_id_sql.split_once(" WHERE ").unwrap().0));
 }
