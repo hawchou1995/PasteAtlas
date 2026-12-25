@@ -208,8 +208,17 @@ try {
 
     # Rollback is deliberately performed on the separate closed baseline backup.
     # Changing this guest pointer is an explicit fixture action, not candidate behavior.
-    Run-Installer (Join-Path (Split-Path -Parent $newExe) 'uninstall.exe')
-    if (@(Get-Install).Count -ne 0) { throw 'Candidate uninstall failed before rollback' }
+    # NSIS copies its uninstaller to a temporary process so the original can
+    # delete itself. WaitForExit on the initial process is not an uninstall
+    # completion barrier; Start-Process -Wait waits the whole process tree.
+    # The disposable guest job retains its 15-minute hard timeout.
+    $uninstaller=Join-Path (Split-Path -Parent $newExe) 'uninstall.exe'
+    $uninstallTimer=[Diagnostics.Stopwatch]::StartNew()
+    $uninstallProcess=Start-Process -FilePath $uninstaller -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+    $uninstallEntries=@(Get-Install).Count
+    $uninstallBinaryPresent=Test-Path -LiteralPath $newExe -PathType Leaf
+    Write-Host "Candidate uninstall tree finished: elapsedMs=$($uninstallTimer.ElapsedMilliseconds); parentExit=$($uninstallProcess.ExitCode); entries=$uninstallEntries; binaryPresent=$uninstallBinaryPresent"
+    if($uninstallProcess.ExitCode -ne 0 -or $uninstallEntries -ne 0 -or $uninstallBinaryPresent) { throw 'Candidate uninstall left an app entry or binary before rollback' }
     New-Item -ItemType Directory -Path $bootstrap -Force | Out-Null
     Write-Pointer $backup
     $rollbackPointer=Hash-File $pointer
