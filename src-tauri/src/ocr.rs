@@ -167,13 +167,18 @@ impl Drop for Reservation {
 }
 
 fn enabled(app: &AppHandle) -> bool {
-    app.try_state::<SettingsStore>().is_some_and(|s| { let capture = s.snapshot().clipboard.capture; capture.image && capture.image_ocr })
+    app.try_state::<SettingsStore>().is_some_and(|store| store.with_current(|settings| {
+        let capture = &settings.clipboard.capture;
+        Ok(capture.image && capture.image_ocr)
+    }).unwrap_or(false))
 }
 
 fn source_allowed(app: &AppHandle, source: Option<&str>) -> bool {
-    if !enabled(app) { return false; }
-    let filters = app.state::<SettingsStore>().snapshot().clipboard.filters;
-    !source.is_some_and(|source| filters.excluded_app_ids.iter().any(|id| id == source))
+    app.try_state::<SettingsStore>().is_some_and(|store| store.with_current(|settings| {
+        let clipboard = &settings.clipboard;
+        Ok(clipboard.capture.image && clipboard.capture.image_ocr
+            && !source.is_some_and(|source| clipboard.filters.excluded_app_ids.iter().any(|id| id == source)))
+    }).unwrap_or(false))
 }
 
 /// Only called for newly inserted image records. Full queue drops requests instead of blocking capture.
@@ -216,10 +221,11 @@ fn active_provider(configured: OcrProvider, manual: bool) -> OcrProvider {
 }
 
 async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout: bool, manual: bool) -> Result<(Recognition, String)> {
-    let settings = app.state::<SettingsStore>().snapshot();
-    let capture = settings.clipboard.capture;
-    let provider = active_provider(capture.ocr_provider, manual);
-    let port = capture.ocr_port;
+    // Read only scalar settings; do not clone the full profile on every image.
+    let (provider, port, language) = app.state::<SettingsStore>().with_current(|settings| {
+        let capture = &settings.clipboard.capture;
+        Ok((active_provider(capture.ocr_provider, manual), capture.ocr_port, settings.appearance.language))
+    })?;
     if provider == OcrProvider::Native && !cfg!(target_os = "windows") {
         return Err(AppError::Clipboard("Built-in OCR is available on Windows only. Choose a local provider in Settings.".into()));
     }
@@ -251,7 +257,7 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
     if provider != OcrProvider::Native {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
         let endpoint = providers::endpoint(provider, port)?;
-        let message = if settings.appearance.language == crate::settings::Language::ZhCN {
+        let message = if language == crate::settings::Language::ZhCN {
             format!("将当前选中图片发送到 {endpoint} 进行 OCR？只信任自己部署的服务；服务可能保留图片。")
         } else {
             format!("Send this selected image to {endpoint} for OCR? Only use a service you trust; it may retain the image.")
@@ -267,8 +273,10 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
     } else { None };
     let still_selected = || {
         if provider == OcrProvider::Native { return true; }
-        let current = app.state::<SettingsStore>().snapshot().clipboard.capture;
-        current.ocr_provider == provider && current.ocr_port == port
+        app.state::<SettingsStore>().with_current(|settings| {
+            let current = &settings.clipboard.capture;
+            Ok(current.image && current.image_ocr && current.ocr_provider == provider && current.ocr_port == port)
+        }).unwrap_or(false)
     };
     if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
     let path = app.state::<ImageStore>().origin_path(&item.content);
@@ -278,11 +286,14 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
             .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??
     } else {
         validate_layout_source(&app, &id, &item.content_hash).await?;
-        let bytes = tauri::async_runtime::spawn_blocking(move || verified_bytes(&path, &hash))
+        let prepared = tauri::async_runtime::spawn_blocking(move ||
+            providers::prepare(provider, port, verified_bytes(&path, &hash)?))
             .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??;
+        // Large PNG/base64/JSON preparation has completed; re-check consent scope
+        // immediately before the network request. The background path never calls send().
         validate_layout_source(&app, &id, &item.content_hash).await?;
         if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
-        providers::recognize(provider, port, bytes).await?
+        providers::send(prepared).await?
     };
     if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
     if !safe_text(&document.text) {

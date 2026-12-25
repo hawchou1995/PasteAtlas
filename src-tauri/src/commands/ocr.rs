@@ -1,11 +1,22 @@
 use tauri::{AppHandle, WebviewWindow};
 use crate::core::{AppError, Result};
 
+// A second manual OCR command never opens a competing native confirmation/file dialog.
+// Background indexing uses its own OCR queue and does not acquire this lock.
+static MANUAL_OCR: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn begin_manual_ocr() -> Result<(tokio::sync::MutexGuard<'static, ()>, crate::window::ClipboardDialogLease)> {
+    let guard = MANUAL_OCR.try_lock().map_err(|_| AppError::Clipboard("Another manual OCR operation is active".into()))?;
+    Ok((guard, crate::window::keep_clipboard_visible_for_dialog()))
+}
+
+
 #[tauri::command]
 pub async fn recognize_clipboard_image(app: AppHandle, window: WebviewWindow, id: String) -> Result<String> {
     if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
         return Err(AppError::Clipboard("Clipboard window required".into()));
     }
+    let _manual = begin_manual_ocr()?;
     crate::ocr::recognize(app, id).await
 }
 
@@ -18,6 +29,7 @@ pub async fn save_ocr_layout(app: AppHandle, window: WebviewWindow, id: String) 
     if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
         return Err(AppError::Clipboard("Clipboard window required".into()));
     }
+    let _manual = begin_manual_ocr()?;
     let layout = crate::ocr::recognize_layout(app.clone(), id.clone()).await?;
     let Some(target) = app.dialog().file()
         .add_filter("HTML", &["html"])

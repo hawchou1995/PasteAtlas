@@ -7,7 +7,6 @@ import {
   copyAiResult,
   recognizeClipboardImage,
   saveOcrLayout,
-  setClipboardWindowAutoHideSuspended,
 } from "@/commands";
 import AssetImage from "@/components/AssetImage";
 import { settingsState } from "@/stores/settings";
@@ -27,22 +26,20 @@ const ImageCard: FC<ClipboardItem> = (props) => {
   };
   const customOcr = clipboard.capture.ocrProvider !== "native";
   const enabled =
-    clipboard.capture.imageOcr && (!isMac || customOcr) && !isSensitive;
+    clipboard.capture.image &&
+    clipboard.capture.imageOcr &&
+    (!isMac || customOcr) &&
+    !isSensitive;
 
   const handleRecognize = async () => {
     if (busy || !enabled) return;
     setBusy(true);
     try {
-      if (customOcr) await setClipboardWindowAutoHideSuspended(true);
       setResult(await recognizeClipboardImage(id));
     } catch {
       // Command wrapper reports unavailable engine / busy / limits.
     } finally {
-      try {
-        if (customOcr) await setClipboardWindowAutoHideSuspended(false);
-      } finally {
-        setBusy(false);
-      }
+      setBusy(false);
     }
   };
   const handleCopy = async (markdown: boolean) => {
@@ -57,17 +54,12 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     if (busy || !enabled) return;
     setBusy(true);
     try {
-      await setClipboardWindowAutoHideSuspended(true);
       if (await saveOcrLayout(id))
         getMessageApi().success(t("ocr.layoutSaved"));
     } catch {
       // Native command reports recognition and export errors.
     } finally {
-      try {
-        await setClipboardWindowAutoHideSuspended(false);
-      } finally {
-        setBusy(false);
-      }
+      setBusy(false);
     }
   };
   return (

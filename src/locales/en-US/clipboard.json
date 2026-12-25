@@ -122,7 +122,7 @@
     "running": "Recognizing…",
     "saveLayout": "Save layout HTML",
     "title": "Local OCR",
-    "warning": "Local recognition. Rows and columns are inferred from word positions; no confidence scores or merged-cell detection. Compare with the source. TSV protects formula-like cells."
+    "warning": "Built-in OCR never uploads. Manual local services receive only the selected image after confirmation and may retain it. Rows and columns are inferred; no merged-cell detection. Compare with the source. TSV protects formula-like cells."
   },
   "quickActions": {
     "copy": "Copy",

@@ -84,12 +84,34 @@ fn parse(provider: OcrProvider, body: &[u8], w: u32, h: u32) -> Result<Recogniti
     Ok(Recognition { text, width: w, height: h, words })
 }
 
-pub(super) async fn recognize(provider: OcrProvider, port: u16, bytes: Vec<u8>) -> Result<Recognition> {
+/// Prepare verified PNG and request bytes on a blocking worker, before final eligibility checks.
+pub(super) struct PreparedRequest {
+    provider: OcrProvider,
+    url: String,
+    width: u32,
+    height: u32,
+    body: Vec<u8>,
+}
+
+pub(super) fn prepare(provider: OcrProvider, port: u16, bytes: Vec<u8>) -> Result<PreparedRequest> {
     if bytes.len() > MAX_BYTES { return Err(invalid()); }
     let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png)
         .into_dimensions().map_err(|_| invalid())?;
     if w == 0 || h == 0 || w > 4096 || h > 4096 || u64::from(w)*u64::from(h) > MAX_PIXELS { return Err(invalid()); }
     let url = endpoint(provider, port)?;
+    let encoded = STANDARD.encode(bytes);
+    let payload = match provider {
+        OcrProvider::PaddleX => json!({"file":encoded,"fileType":1,"useDocOrientationClassify":false,
+            "useDocUnwarping":false,"visualize":false}),
+        OcrProvider::UmiOcr => json!({"base64":encoded,"options":{"data.format":"dict","tbpu.parser":"multi_none"}}),
+        OcrProvider::Native => return Err(invalid()),
+    };
+    let body = serde_json::to_vec(&payload).map_err(|_| invalid())?;
+    Ok(PreparedRequest { provider, url, width: w, height: h, body })
+}
+
+pub(super) async fn send(prepared: PreparedRequest) -> Result<Recognition> {
+    let PreparedRequest { provider, url, width, height, body } = prepared;
     // Build per manual request: never initialize network or a model on app startup.
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -98,23 +120,18 @@ pub(super) async fn recognize(provider: OcrProvider, port: u16, bytes: Vec<u8>) 
     let client = reqwest::Client::builder().no_proxy()
         .connect_timeout(Duration::from_secs(3)).timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none()).build().map_err(network)?;
-    let encoded = STANDARD.encode(bytes);
-    let payload = match provider {
-        OcrProvider::PaddleX => json!({"file":encoded,"fileType":1,"useDocOrientationClassify":false,
-            "useDocUnwarping":false,"visualize":false}),
-        OcrProvider::UmiOcr => json!({"base64":encoded,"options":{"data.format":"dict","tbpu.parser":"multi_none"}}),
-        OcrProvider::Native => return Err(invalid()),
-    };
-    let mut response = client.post(url).json(&payload).send().await.map_err(network)?;
+    let mut response = client.post(url).header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body).send().await.map_err(network)?;
     if !response.status().is_success() || response.content_length().is_some_and(|len| len > MAX_RESPONSE as u64) {
         return Err(invalid());
     }
-    let mut body = Vec::new();
+    let mut response_body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(network)? {
-        if chunk.len() > MAX_RESPONSE - body.len() { return Err(invalid()); }
-        body.extend_from_slice(&chunk);
+        if chunk.len() > MAX_RESPONSE - response_body.len() { return Err(invalid()); }
+        response_body.extend_from_slice(&chunk);
     }
-    parse(provider, &body, w, h)
+    tauri::async_runtime::spawn_blocking(move || parse(provider, &response_body, width, height))
+        .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))?
 }
 
 #[cfg(test)]
@@ -145,4 +162,103 @@ mod tests {
         assert!(parse(OcrProvider::PaddleX, b"{}",160,80).is_err());
         assert!(parse(OcrProvider::UmiOcr, &vec![0;MAX_RESPONSE+1],160,80).is_err());
     }
+    // One synthetic localhost fixture per request. No installed provider or user image.
+    fn mock_server(response: String) -> (u16, std::thread::JoinHandle<(String, Value)>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let thread = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(10))
+                    }
+                    Err(e) => panic!("mock OCR server accept: {e}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            stream.set_write_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            let mut content_length = None;
+            let mut content_type = false;
+            for _ in 0..64 {
+                let mut line = String::new();
+                assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                if line == "\r\n" { break; }
+                if let Some((key, value)) = line.split_once(':') {
+                    if key.eq_ignore_ascii_case("Content-Length") {
+                        content_length = Some(value.trim().parse::<usize>().unwrap());
+                    }
+                    if key.eq_ignore_ascii_case("Content-Type") {
+                        content_type = value.trim() == "application/json";
+                    }
+                }
+            }
+            assert!(content_type);
+            let length = content_length.unwrap();
+            assert!(length < 64 * 1024);
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let payload: Value = serde_json::from_slice(&body).unwrap();
+            reader.get_mut().write_all(response.as_bytes()).unwrap();
+            (request_line, payload)
+        });
+        (port, thread)
+    }
+
+    fn synthetic_png() -> Vec<u8> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(160, 80).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        png.into_inner()
+    }
+
+    #[tokio::test]
+    async fn posts_exact_selected_png_and_fixed_schema_to_local_provider() {
+        let png = synthetic_png();
+        let points = json!([[10,10],[30,10],[30,20],[10,20]]);
+        let fixtures = [
+            (OcrProvider::PaddleX, "/ocr", "file",
+                json!({"errorCode":0,"result":{"ocrResults":[{"prunedResult":{"rec_texts":["Name"],"rec_polys":[points.clone()]}}]}})),
+            (OcrProvider::UmiOcr, "/api/ocr", "base64", json!({"code":100,"data":[{"text":"Name","box":points}]})),
+        ];
+        for (provider, route, field, response) in fixtures {
+            let response = response.to_string();
+            let wire = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len());
+            let (port, thread) = mock_server(wire);
+            let document = send(prepare(provider, port, png.clone()).unwrap()).await.unwrap();
+            let (request_line, payload) = thread.join().unwrap();
+            assert_eq!(request_line, format!("POST {route} HTTP/1.1\r\n"));
+            assert_eq!(STANDARD.decode(payload[field].as_str().unwrap()).unwrap(), png);
+            let mut expected = match provider {
+                OcrProvider::PaddleX => json!({"fileType":1,"useDocOrientationClassify":false,"useDocUnwarping":false,"visualize":false}),
+                OcrProvider::UmiOcr => json!({"options":{"data.format":"dict","tbpu.parser":"multi_none"}}),
+                OcrProvider::Native => unreachable!(),
+            };
+            expected[field] = Value::String(STANDARD.encode(&png));
+            assert_eq!(payload, expected);
+            assert_eq!(document.text, "Name");
+            assert_eq!((document.width, document.height), (160, 80));
+        }
+    }
+
+    #[tokio::test]
+    async fn never_follows_a_redirect_even_to_another_loopback_port() {
+        let target = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        target.set_nonblocking(true).unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        let (port, thread) = mock_server(format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:{target_port}/never\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        ));
+        assert!(send(prepare(OcrProvider::PaddleX, port, synthetic_png()).unwrap()).await.is_err());
+        assert_eq!(thread.join().unwrap().0, "POST /ocr HTTP/1.1\r\n");
+        assert_eq!(target.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+
 }

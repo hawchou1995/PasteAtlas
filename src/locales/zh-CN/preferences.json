@@ -282,7 +282,7 @@
           "title": "图片"
         },
         "imageOcr": {
-          "description": "自动识别新收录的非敏感图片，限 Windows 本机 OCR、12 MB / 1200 万像素、最多 3 个排队任务。不联网；关闭保留已索引文字，不再识别新图片。",
+          "description": "内置 Windows 后台 OCR 不会上传（12 MB / 1200 万像素，最多 3 项任务）。手动本地提供商需逐张确认。关闭停止识别，保留已索引历史。",
           "title": "本地图片 OCR"
         },
         "maxImageMb": {

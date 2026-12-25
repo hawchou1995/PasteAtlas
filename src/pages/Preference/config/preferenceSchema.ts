@@ -74,6 +74,7 @@ export const preferenceTabs: PreferenceTab[] = [
           },
           {
             control: { type: "switch" },
+            disabledWhen: (settings) => !settings.clipboard.capture.image,
             id: "capture.imageOcr",
             keywords: ["ocr", "image", "local"],
             path: ["clipboard", "capture", "imageOcr"],
@@ -90,7 +91,9 @@ export const preferenceTabs: PreferenceTab[] = [
               ],
               type: "select",
             },
-            disabledWhen: (settings) => !settings.clipboard.capture.imageOcr,
+            disabledWhen: (settings) =>
+              !settings.clipboard.capture.image ||
+              !settings.clipboard.capture.imageOcr,
             id: "capture.ocrProvider",
             keywords: [
               "ocr",
@@ -106,6 +109,7 @@ export const preferenceTabs: PreferenceTab[] = [
           {
             control: { max: 65535, min: 0, type: "number" },
             disabledWhen: (settings) =>
+              !settings.clipboard.capture.image ||
               !settings.clipboard.capture.imageOcr ||
               settings.clipboard.capture.ocrProvider === "native",
             id: "capture.ocrPort",
