@@ -119,6 +119,10 @@ public static class StorageDialogTest {
         },IntPtr.Zero);
         return result.ToString();
     }
+    [DllImport("kernel32.dll", SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+    public static string NativeExit(IntPtr handle) {
+        uint code; return GetExitCodeProcess(handle,out code) ? code.ToString() : "unavailable ("+Marshal.GetLastWin32Error()+")";
+    }
     public static bool Close(IntPtr hwnd) { return PostMessage(hwnd,0x0010,IntPtr.Zero,IntPtr.Zero); }
 }
 "@
@@ -173,9 +177,20 @@ try {
     if($newLog.Contains('clipboard watcher started') -or $newLog.Contains('sqlite pool ready') -or $newLog.Contains('settings store ready')){throw 'Storage-dependent services initialized during failed startup'}
     Assert-NoFallback $originalPointer
     if (Test-Path -LiteralPath $custom){throw 'Unavailable root was recreated'}
+    $exitHandle=$main.Handle
     $dialog=[StorageDialogTest]::Find($main.Id,'Storage unavailable')
     if($dialog -eq [IntPtr]::Zero -or ![StorageDialogTest]::Close($dialog)){throw 'Failed to close exact native error dialog'}
-    if(!$main.WaitForExit(30000) -or $main.ExitCode -ne 1){throw 'Error dialog did not terminate app with failure exit'}
+    # Capture the original process's handle before waiting, and record both .NET
+    # and Win32 status. Do not weaken the exact exit-code assertion.
+    $exited=$main.WaitForExit(30000)
+    $nativeCode=[StorageDialogTest]::NativeExit($exitHandle)
+    $main.Refresh()
+    $managedCode=if($exited){$main.ExitCode}else{'still running'}
+    Write-Host "Outage dismissal: waited=$exited; managedExit=$managedCode; nativeExit=$nativeCode; pid=$($main.Id)"
+    if(!$exited -or $managedCode -ne 1 -or $nativeCode -ne '1'){
+        Write-Host "Outage app logs after dismissal:`n$(New-Log $before)"
+        throw 'Error dialog did not terminate app with failure exit'
+    }
     $main=$null
     Assert-NoFallback $originalPointer
     $offlineSnapshot=Join-Path $scratch 'offline.json'
