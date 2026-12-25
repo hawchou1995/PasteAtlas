@@ -12,7 +12,7 @@ slint::slint! {
     export component Panel inherits Window {
         title: "Paste3000 Native Read-only Lab";
         width: 430px;
-        height: 480px;
+        height: 450px;
         background: #172024;
         in property <[RowView]> rows;
         in property <[GroupView]> groups;

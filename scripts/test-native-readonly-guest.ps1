@@ -9,6 +9,10 @@ using System.Runtime.InteropServices;
 public static class NativeReadonlyWindow {
  [StructLayout(LayoutKind.Sequential)] public struct RECT {public int left,top,right,bottom;}
  [StructLayout(LayoutKind.Sequential)] public struct POINT {public int x,y;}
+ [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO {public int cbSize; public RECT rcMonitor,rcWork; public int dwFlags;}
+ [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+ [DllImport("user32.dll", CharSet=CharSet.Auto)] public static extern bool GetMonitorInfo(IntPtr h, ref MONITORINFO info);
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int cx,int cy,uint flags);
  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
@@ -41,6 +45,14 @@ try {
    if(!$ready -or $p.HasExited){ throw "Native UI failed to reach screenshot stage factor=$factor" }
    $p.Refresh(); $hwnd=$p.MainWindowHandle
    if($hwnd -eq [IntPtr]::Zero -or ![NativeReadonlyWindow]::IsWindowVisible($hwnd)){throw 'Missing visible native window'}
+   # Position the lab's own window fully within this monitor work area.
+   # A foreground test alone did not prevent taskbar occlusion at 150%.
+   $monitor=[NativeReadonlyWindow]::MonitorFromWindow($hwnd,2)
+   if($monitor -eq [IntPtr]::Zero){throw 'Missing native window monitor'}
+   $mi=New-Object NativeReadonlyWindow+MONITORINFO
+   $mi.cbSize=[Runtime.InteropServices.Marshal]::SizeOf($mi)
+   if(![NativeReadonlyWindow]::GetMonitorInfo($monitor,[ref]$mi)){throw 'Cannot obtain monitor work area'}
+   if(![NativeReadonlyWindow]::SetWindowPos($hwnd,[IntPtr]::Zero,$mi.rcWork.left,$mi.rcWork.top,0,0,0x15)){throw 'Cannot position lab window'}
    [NativeReadonlyWindow]::SetForegroundWindow($hwnd)|Out-Null
    Start-Sleep -Milliseconds 300
    if([NativeReadonlyWindow]::GetForegroundWindow() -ne $hwnd){ throw 'Cannot verify unobscured native screenshot' }
@@ -49,6 +61,9 @@ try {
    if(![NativeReadonlyWindow]::GetClientRect($hwnd,[ref]$rect) -or ![NativeReadonlyWindow]::ClientToScreen($hwnd,[ref]$point)){throw 'Cannot obtain client bounds'}
    $w=$rect.right-$rect.left; $h=$rect.bottom-$rect.top
    if($w -lt 300 -or $h -lt 300) { throw "Unexpected native client bounds $w x $h" }
+   if($point.x -lt $mi.rcWork.left -or $point.y -lt $mi.rcWork.top -or ($point.x+$w) -gt $mi.rcWork.right -or ($point.y+$h) -gt $mi.rcWork.bottom){
+    throw "Native client extends beyond visible monitor work area: $($point.x),$($point.y) $w x $h; work area $($mi.rcWork.left),$($mi.rcWork.top),$($mi.rcWork.right),$($mi.rcWork.bottom)"
+   }
    $bmp=New-Object Drawing.Bitmap($w,$h)
    $g=[Drawing.Graphics]::FromImage($bmp)
    try {
@@ -69,7 +84,7 @@ try {
    if($modules -match 'WebView2Loader|EmbeddedBrowserWebView'){throw 'Unexpected WebView module'}
    if(!$p.WaitForExit(30000)){throw 'Native UI failed to exit'}
    if($p.ExitCode -ne 0 -or !(Select-String -LiteralPath $log -SimpleMatch 'PASS UI readonly fixture bytes unchanged' -Quiet)){throw 'Native UI did not close with intact fixture'}
-   $results += [ordered]@{requestedSlintScale=$factor;clientWidth=$w;clientHeight=$h;pixelColors=$colors.Count;processNames=$names;webviewDescendants=0;webviewModules=0;callbackContract=$true;fixtureUnchanged=$true}
+   $results += [ordered]@{requestedSlintScale=$factor;clientWidth=$w;clientHeight=$h;clientX=$point.x;clientY=$point.y;workArea=@($mi.rcWork.left,$mi.rcWork.top,$mi.rcWork.right,$mi.rcWork.bottom);workAreaContainsClient=$true;pixelColors=$colors.Count;processNames=$names;webviewDescendants=0;webviewModules=0;callbackContract=$true;fixtureUnchanged=$true}
   } finally {
    $p.Refresh()
    if(!$p.HasExited){Stop-Process -Id $p.Id -Force;$p.WaitForExit()}
