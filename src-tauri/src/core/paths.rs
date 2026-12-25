@@ -100,69 +100,64 @@ pub fn app_data_dir(app: &AppHandle) -> Result<PathBuf> {
 
 // Pure filesystem boundary, exercised without launching Tauri or the clipboard listener.
 fn resolve_data_dir(bootstrap: PathBuf) -> Result<PathBuf> {
-    let default = bootstrap.clone();
-    let manifest_path = storage_manifest_path(&bootstrap);
+    // Read and validate first: a broken manifest is not permission to create an empty history.
+    if let Some(data_dir) = configured_data_dir(&bootstrap)? {
+        return Ok(data_dir);
+    }
 
     fs::create_dir_all(&bootstrap)
         .with_context(|| format!("failed to create bootstrap dir at {bootstrap:?}"))?;
 
-    let manifest = match read_storage_manifest(&manifest_path) {
-        Ok(Some(manifest)) => manifest,
-        Ok(None) => {
-            let manifest = storage_manifest(default.clone());
-            write_storage_manifest(&manifest_path, &manifest)?;
-            manifest
+    // Never replace an existing manifest, even if another process created it after our read.
+    // create_new is atomic as an existence check. Incomplete writes fail closed on restart.
+    let manifest_path = storage_manifest_path(&bootstrap);
+    let json = serde_json::to_string_pretty(&storage_manifest(bootstrap.clone()))
+        .context("failed to serialize storage manifest")?;
+    use std::io::Write;
+    match fs::OpenOptions::new().write(true).create_new(true).open(&manifest_path) {
+        Ok(mut file) => {
+            file.write_all(json.as_bytes())
+                .with_context(|| format!("failed to initialize storage manifest {manifest_path:?}"))?;
+            file.sync_all()
+                .with_context(|| format!("failed to sync storage manifest {manifest_path:?}"))?;
+            Ok(bootstrap)
         }
-        Err(err) => {
-            log::warn!("storage manifest unreadable, using default data dir: {err}");
-            let manifest = storage_manifest(default.clone());
-            write_storage_manifest(&manifest_path, &manifest)?;
-            manifest
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            configured_data_dir(&bootstrap)?.context("storage manifest changed during startup")
+                .map_err(Into::into)
         }
+        Err(err) => Err(anyhow::Error::new(err)
+            .context(format!("failed to create storage manifest {manifest_path:?}"))
+            .into()),
+    }
+}
+
+/// Read-only, shared validation for normal startup and Windows' early elevation check.
+/// Only an absent manifest returns None; an invalid/unavailable pointer is an error.
+pub(crate) fn configured_data_dir(bootstrap: &Path) -> Result<Option<PathBuf>> {
+    if !bootstrap.is_absolute() {
+        return Err(anyhow::anyhow!("storage bootstrap folder is not absolute: {bootstrap:?}").into());
+    }
+    let manifest_path = storage_manifest_path(bootstrap);
+    let Some(manifest) = read_storage_manifest(&manifest_path)? else {
+        return Ok(None);
     };
 
     if manifest.environment != env_dir() || manifest.version != STORAGE_MANIFEST_VERSION {
-        log::warn!("storage manifest metadata mismatch, using default data dir");
-        let manifest = storage_manifest(default.clone());
-        write_storage_manifest(&manifest_path, &manifest)?;
-        return Ok(default);
+        return Err(anyhow::anyhow!("storage manifest metadata mismatch at {manifest_path:?}").into());
     }
-
-    if !manifest.data_dir.exists() {
-        log::warn!(
-            "storage data dir {:?} is missing, falling back to default data dir",
-            manifest.data_dir
-        );
-        let manifest = storage_manifest(default.clone());
-        write_storage_manifest(&manifest_path, &manifest)?;
-        return Ok(default);
+    if !manifest.data_dir.is_absolute() {
+        return Err(anyhow::anyhow!("configured storage folder is not absolute: {:?}", manifest.data_dir).into());
     }
-
-    if manifest.data_dir != default {
-        match has_valid_storage_identity(&manifest.data_dir) {
-            Ok(true) => {}
-            Ok(false) => {
-                log::warn!(
-                    "storage data dir {:?} identity mismatch, falling back to default data dir",
-                    manifest.data_dir
-                );
-                let manifest = storage_manifest(default.clone());
-                write_storage_manifest(&manifest_path, &manifest)?;
-                return Ok(default);
-            }
-            Err(err) => {
-                log::warn!(
-                    "storage data dir {:?} identity unreadable, falling back to default data dir: {err}",
-                    manifest.data_dir
-                );
-                let manifest = storage_manifest(default.clone());
-                write_storage_manifest(&manifest_path, &manifest)?;
-                return Ok(default);
-            }
-        }
+    let metadata = fs::metadata(&manifest.data_dir)
+        .with_context(|| format!("configured storage folder is unavailable: {:?}", manifest.data_dir))?;
+    if !metadata.is_dir() {
+        return Err(anyhow::anyhow!("configured storage folder is not a directory: {:?}", manifest.data_dir).into());
     }
-
-    Ok(manifest.data_dir)
+    if manifest.data_dir != bootstrap && !has_valid_storage_identity(&manifest.data_dir)? {
+        return Err(anyhow::anyhow!("configured storage identity is missing or incompatible: {:?}", manifest.data_dir).into());
+    }
+    Ok(Some(manifest.data_dir))
 }
 
 /// 将当前真实数据根切换到指定目录。调用方负责在写入前完成数据迁移。
@@ -252,11 +247,20 @@ fn storage_manifest(data_dir: PathBuf) -> StorageManifest {
 }
 
 fn read_storage_manifest(path: &Path) -> Result<Option<StorageManifest>> {
-    if !path.exists() {
-        return Ok(None);
-    }
-
-    let content = fs::read_to_string(path).with_context(|| format!("failed to read {path:?}"))?;
+    // exists() conflates missing paths with permission/IO errors. A dangling link is
+    // also an existing manifest and must not be replaced.
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            match fs::symlink_metadata(path) {
+                Err(meta_err) if meta_err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                _ => return Err(anyhow::Error::new(err)
+                    .context(format!("failed to read storage manifest {path:?}")).into()),
+            }
+        }
+        Err(err) => return Err(anyhow::Error::new(err)
+            .context(format!("failed to read storage manifest {path:?}")).into()),
+    };
     Ok(Some(
         serde_json::from_str(&content).with_context(|| format!("failed to parse {path:?}"))?,
     ))
@@ -278,12 +282,12 @@ fn write_storage_manifest(path: &Path, manifest: &StorageManifest) -> Result<()>
 
 fn has_valid_storage_identity(data_dir: &Path) -> Result<bool> {
     let identity_path = storage_identity_path(data_dir);
-    if !identity_path.exists() {
-        return Ok(false);
-    }
-
-    let content = fs::read_to_string(&identity_path)
-        .with_context(|| format!("failed to read storage identity {identity_path:?}"))?;
+    let content = match fs::read_to_string(&identity_path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(anyhow::Error::new(err)
+            .context(format!("failed to read storage identity {identity_path:?}")).into()),
+    };
     let identity: StorageIdentity =
         serde_json::from_str(&content).context("failed to parse storage identity")?;
     Ok(identity.version == STORAGE_MANIFEST_VERSION && identity.environment == env_dir())
@@ -365,6 +369,71 @@ mod tests {
         fs::write(&manifest, "temporarily unreadable manifest").unwrap();
         assert!(resolve_data_dir(bootstrap).is_err());
         assert_eq!(fs::read_to_string(manifest).unwrap(), "temporarily unreadable manifest");
+    }
+
+    #[test]
+    fn absent_manifest_is_read_only_until_normal_startup() {
+        let temp = TempDir::new();
+        let bootstrap = temp.path().join("not-created");
+        assert_eq!(configured_data_dir(&bootstrap).unwrap(), None);
+        assert!(!bootstrap.exists());
+        assert_eq!(resolve_data_dir(bootstrap.clone()).unwrap(), bootstrap);
+        let pointer = storage_manifest_path(&bootstrap);
+        let bytes = fs::read(&pointer).unwrap();
+        assert_eq!(configured_data_dir(&bootstrap).unwrap(), Some(bootstrap.clone()));
+        assert_eq!(resolve_data_dir(bootstrap.clone()).unwrap(), bootstrap);
+        assert_eq!(fs::read(pointer).unwrap(), bytes);
+    }
+
+    #[test]
+    fn incompatible_and_relative_pointers_are_preserved() {
+        let temp = TempDir::new();
+        let bootstrap = temp.path().join("bootstrap");
+        let root = temp.path().join("custom");
+        write_storage_identity(&root).unwrap();
+        let pointer = storage_manifest_path(&bootstrap);
+        let mut wrong_version = storage_manifest(root.clone());
+        wrong_version.version += 1;
+        let mut wrong_environment = storage_manifest(root);
+        wrong_environment.environment = "other".into();
+        for manifest in [wrong_version, wrong_environment, storage_manifest(PathBuf::from("relative"))] {
+            write_storage_manifest(&pointer, &manifest).unwrap();
+            let original = fs::read(&pointer).unwrap();
+            assert!(configured_data_dir(&bootstrap).is_err());
+            assert!(resolve_data_dir(bootstrap.clone()).is_err());
+            assert_eq!(fs::read(&pointer).unwrap(), original);
+            assert!(!bootstrap.join("db").exists());
+        }
+    }
+
+    #[test]
+    fn file_at_data_root_and_missing_identity_are_rejected() {
+        let temp = TempDir::new();
+        let bootstrap = temp.path().join("bootstrap");
+        let root = temp.path().join("custom");
+        fs::write(&root, "not a directory").unwrap();
+        let pointer = storage_manifest_path(&bootstrap);
+        write_storage_manifest(&pointer, &storage_manifest(root.clone())).unwrap();
+        let original = fs::read(&pointer).unwrap();
+        assert!(configured_data_dir(&bootstrap).is_err());
+        fs::remove_file(&root).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert!(configured_data_dir(&bootstrap).is_err());
+        assert!(resolve_data_dir(bootstrap.clone()).is_err());
+        assert_eq!(fs::read(&pointer).unwrap(), original);
+        assert!(!bootstrap.join("db").exists());
+    }
+
+    #[test]
+    fn directory_at_manifest_path_is_not_overwritten() {
+        let temp = TempDir::new();
+        let bootstrap = temp.path().join("bootstrap");
+        let pointer = storage_manifest_path(&bootstrap);
+        fs::create_dir_all(&pointer).unwrap();
+        assert!(configured_data_dir(&bootstrap).is_err());
+        assert!(resolve_data_dir(bootstrap.clone()).is_err());
+        assert!(pointer.is_dir());
+        assert!(!bootstrap.join("db").exists());
     }
 
     #[test]

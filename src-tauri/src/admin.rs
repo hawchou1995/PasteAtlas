@@ -24,8 +24,6 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 #[cfg(target_os = "windows")]
 const SETTINGS_FILENAME: &str = "settings.json";
 #[cfg(target_os = "windows")]
-const STORAGE_MANIFEST_FILENAME: &str = "storage.json";
-#[cfg(target_os = "windows")]
 const DEV_ENV_DIR: &str = "dev";
 #[cfg(target_os = "windows")]
 const PROD_ENV_DIR: &str = "prod";
@@ -50,15 +48,6 @@ struct EarlySettings {
 #[serde(default, rename_all = "camelCase")]
 struct EarlyGeneral {
     run_as_admin: bool,
-}
-
-#[cfg(target_os = "windows")]
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StorageManifest {
-    data_dir: PathBuf,
-    environment: String,
-    version: u16,
 }
 
 pub fn status(configured: bool) -> AdminLaunchStatus {
@@ -364,21 +353,10 @@ fn early_run_as_admin_enabled() -> Result<bool> {
 
 #[cfg(target_os = "windows")]
 fn early_data_dir(bootstrap: &Path) -> Result<PathBuf> {
-    let default = bootstrap.to_path_buf();
-    let manifest_path = bootstrap.join(STORAGE_MANIFEST_FILENAME);
-    if !manifest_path.exists() {
-        return Ok(default);
-    }
-
-    let content = std::fs::read_to_string(&manifest_path)
-        .with_context(|| format!("failed to read storage manifest at {manifest_path:?}"))?;
-    let manifest: StorageManifest =
-        serde_json::from_str(&content).context("failed to parse storage manifest")?;
-    if manifest.version != 1 || manifest.environment != env_dir() || !manifest.data_dir.exists() {
-        return Ok(default);
-    }
-
-    Ok(manifest.data_dir)
+    // This runs before Tauri setup and must never read a fallback profile when
+    // a configured profile is unavailable. No directory or manifest is created here.
+    Ok(crate::core::paths::configured_data_dir(bootstrap)?
+        .unwrap_or_else(|| bootstrap.to_path_buf()))
 }
 
 #[cfg(target_os = "windows")]

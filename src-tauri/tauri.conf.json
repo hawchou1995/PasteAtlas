@@ -18,6 +18,7 @@
       {
         "acceptFirstMouse": true,
         "alwaysOnTop": true,
+        "create": false,
         "decorations": false,
         "focusable": false,
         "height": 600,

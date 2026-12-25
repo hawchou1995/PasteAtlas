@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.12] - Candidate
+
+- Fail closed when the configured data folder or storage manifest cannot be opened or validated; preserve the configured pointer and show a native startup error instead of opening empty default history. Read-only early elevation uses the same validation.
+
 ## [0.3.2] - Candidate
 
 - Manual update checks always refresh the signed release feed instead of displaying stale cached releases.

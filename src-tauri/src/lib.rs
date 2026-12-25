@@ -26,7 +26,21 @@ mod tray;
 mod update;
 mod window;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use anyhow::Context;
+
 use tauri::{Manager, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+
+#[derive(Default)]
+struct StartupReady(AtomicBool);
+
+fn startup_ready(app: &tauri::AppHandle) -> bool {
+    app.try_state::<StartupReady>()
+        .map(|state| state.0.load(Ordering::Acquire))
+        .unwrap_or(false)
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -56,6 +70,7 @@ pub fn run() {
         .build();
 
     let builder = tauri::Builder::default()
+        .manage(StartupReady::default())
         .plugin(tauri_plugin_single_instance::init(
             |app_handle, argv, _cwd| {
                 // Windows single-instance 2.4.2 calls this synchronously from WM_COPYDATA.
@@ -66,6 +81,10 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     static ACTIVATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
                     let _guard = ACTIVATION.lock().await;
+                    if !startup_ready(&app) {
+                        // A storage-preflight failure has no initialized application windows/state.
+                        return;
+                    }
                     let result = if let Some(path) = backup::backup_path_from_args(&argv) {
                         backup::emit_received_backup(&app, path, backup::BackupReceiveSource::OpenFile)
                     } else {
@@ -90,129 +109,153 @@ pub fn run() {
     };
 
 
+    let commands = tauri::generate_handler![
+        commands::get_run_as_admin_status,
+        commands::set_run_as_admin,
+        commands::restart_as_admin,
+        commands::read_clipboard,
+        commands::preview_ai_input,
+        commands::save_ocr_layout,
+        commands::recognize_clipboard_image,
+        commands::recognize_image_selection,
+        commands::select_image_text,
+        commands::close_image_selection,
+        commands::recognize_cloud_ocr,
+        commands::get_paddle_ocr_status,
+        commands::install_paddle_ocr_pack,
+        commands::uninstall_paddle_ocr_pack,
+        commands::run_ai_action,
+        commands::export_mcp_handoff,
+        commands::mcp_publish_share,
+        commands::mcp_preview_items,
+        commands::cloud_sync_export,
+        commands::cloud_sync_import,
+        commands::mcp_apply_move,
+        commands::mcp_read_proposal,
+        commands::mcp_finish_proposal,
+        commands::mcp_revoke_share,
+        commands::copy_ai_result,
+        commands::list_clipboard_items,
+        commands::open_external_url,
+        commands::list_clipboard_groups,
+        commands::create_clipboard_group,
+        commands::update_clipboard_group,
+        commands::update_clipboard_groups_layout,
+        commands::delete_clipboard_group,
+        commands::import_clipboard_group_svg,
+        commands::get_clipboard_item,
+        commands::list_clipboard_apps,
+        commands::list_all_apps,
+        commands::add_clipboard_app_from_path,
+        commands::delete_unreferenced_clipboard_apps,
+        commands::get_clipboard_preview_payload,
+        commands::play_copy_sound,
+        commands::get_clipboard_image_path,
+        commands::get_clipboard_app_icon_path,
+        commands::save_clipboard_image_to_file,
+        commands::get_file_icon_path,
+        commands::write_to_clipboard,
+        commands::paste_clipboard_item,
+        commands::start_drag_clipboard_item,
+        commands::toggle_clipboard_item_favorite,
+        commands::toggle_clipboard_item_pinned,
+        commands::delete_clipboard_item,
+        commands::clear_clipboard_items,
+        commands::update_clipboard_item_note,
+        commands::update_clipboard_item_group,
+        commands::open_clipboard_item_link,
+        commands::reveal_clipboard_item,
+        commands::show_window,
+        commands::hide_window,
+        commands::show_context_submenu,
+        commands::hide_context_submenu,
+        commands::hide_context_menus,
+        commands::get_context_menu_payload,
+        commands::get_context_submenu_payload,
+        commands::toggle_window,
+        commands::notify_window_ready,
+        commands::set_window_dirty,
+        commands::acquire_window_keepalive,
+        commands::release_window_keepalive,
+        commands::get_window_lifecycle_snapshot,
+        commands::open_preference_with_highlight,
+        commands::take_pending_preference_highlight,
+        commands::open_update_window,
+        commands::open_onboarding,
+        commands::set_onboarding_step,
+        commands::finish_onboarding,
+        commands::detect_legacy_data,
+        commands::import_legacy_data,
+        commands::show_taskbar_icon,
+        commands::position_window,
+        commands::set_clipboard_window_pinned,
+        commands::set_clipboard_window_auto_hide_suspended,
+        commands::set_clipboard_window_editing,
+        commands::show_clipboard_preview,
+        commands::close_clipboard_preview,
+        commands::get_clipboard_preview_state,
+        commands::get_settings,
+        commands::preview_category_rules,
+        commands::validate_theme_css,
+        commands::import_theme_css,
+        commands::export_theme_css,
+        commands::suspend_global_shortcuts,
+        commands::resume_global_shortcuts,
+        commands::update_settings,
+        commands::reset_settings,
+        commands::export_history_backup,
+        commands::inspect_history_backup,
+        commands::take_pending_backup,
+        commands::import_history_backup,
+        commands::get_storage_usage,
+        commands::get_storage_location,
+        commands::change_storage_location,
+        commands::reset_storage_location,
+        commands::clean_resource_cache,
+        commands::open_preference_directory,
+        commands::get_autostart,
+        commands::set_autostart,
+        commands::is_launched_via_autostart,
+        commands::get_update_status,
+        commands::check_for_updates,
+        commands::download_update,
+        commands::install_update,
+        commands::skip_update_version,
+        menu::clipboard_item::popup_clipboard_item_menu,
+    ];
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(core::prevent_default::init())
-        .invoke_handler(tauri::generate_handler![
-            commands::get_run_as_admin_status,
-            commands::set_run_as_admin,
-            commands::restart_as_admin,
-            commands::read_clipboard,
-            commands::preview_ai_input,
-            commands::save_ocr_layout,
-            commands::recognize_clipboard_image,
-            commands::recognize_image_selection,
-            commands::select_image_text,
-            commands::close_image_selection,
-            commands::recognize_cloud_ocr,
-            commands::get_paddle_ocr_status,
-            commands::install_paddle_ocr_pack,
-            commands::uninstall_paddle_ocr_pack,
-            commands::run_ai_action,
-            commands::export_mcp_handoff,
-            commands::mcp_publish_share,
-            commands::mcp_preview_items,
-            commands::cloud_sync_export,
-            commands::cloud_sync_import,
-            commands::mcp_apply_move,
-            commands::mcp_read_proposal,
-            commands::mcp_finish_proposal,
-            commands::mcp_revoke_share,
-            commands::copy_ai_result,
-            commands::list_clipboard_items,
-            commands::open_external_url,
-            commands::list_clipboard_groups,
-            commands::create_clipboard_group,
-            commands::update_clipboard_group,
-            commands::update_clipboard_groups_layout,
-            commands::delete_clipboard_group,
-            commands::import_clipboard_group_svg,
-            commands::get_clipboard_item,
-            commands::list_clipboard_apps,
-            commands::list_all_apps,
-            commands::add_clipboard_app_from_path,
-            commands::delete_unreferenced_clipboard_apps,
-            commands::get_clipboard_preview_payload,
-            commands::play_copy_sound,
-            commands::get_clipboard_image_path,
-            commands::get_clipboard_app_icon_path,
-            commands::save_clipboard_image_to_file,
-            commands::get_file_icon_path,
-            commands::write_to_clipboard,
-            commands::paste_clipboard_item,
-            commands::start_drag_clipboard_item,
-            commands::toggle_clipboard_item_favorite,
-            commands::toggle_clipboard_item_pinned,
-            commands::delete_clipboard_item,
-            commands::clear_clipboard_items,
-            commands::update_clipboard_item_note,
-            commands::update_clipboard_item_group,
-            commands::open_clipboard_item_link,
-            commands::reveal_clipboard_item,
-            commands::show_window,
-            commands::hide_window,
-            commands::show_context_submenu,
-            commands::hide_context_submenu,
-            commands::hide_context_menus,
-            commands::get_context_menu_payload,
-            commands::get_context_submenu_payload,
-            commands::toggle_window,
-            commands::notify_window_ready,
-            commands::set_window_dirty,
-            commands::acquire_window_keepalive,
-            commands::release_window_keepalive,
-            commands::get_window_lifecycle_snapshot,
-            commands::open_preference_with_highlight,
-            commands::take_pending_preference_highlight,
-            commands::open_update_window,
-            commands::open_onboarding,
-            commands::set_onboarding_step,
-            commands::finish_onboarding,
-            commands::detect_legacy_data,
-            commands::import_legacy_data,
-            commands::show_taskbar_icon,
-            commands::position_window,
-            commands::set_clipboard_window_pinned,
-            commands::set_clipboard_window_auto_hide_suspended,
-            commands::set_clipboard_window_editing,
-            commands::show_clipboard_preview,
-            commands::close_clipboard_preview,
-            commands::get_clipboard_preview_state,
-            commands::get_settings,
-            commands::preview_category_rules,
-            commands::validate_theme_css,
-            commands::import_theme_css,
-            commands::export_theme_css,
-            commands::suspend_global_shortcuts,
-            commands::resume_global_shortcuts,
-            commands::update_settings,
-            commands::reset_settings,
-            commands::export_history_backup,
-            commands::inspect_history_backup,
-            commands::take_pending_backup,
-            commands::import_history_backup,
-            commands::get_storage_usage,
-            commands::get_storage_location,
-            commands::change_storage_location,
-            commands::reset_storage_location,
-            commands::clean_resource_cache,
-            commands::open_preference_directory,
-            commands::get_autostart,
-            commands::set_autostart,
-            commands::is_launched_via_autostart,
-            commands::get_update_status,
-            commands::check_for_updates,
-            commands::download_update,
-            commands::install_update,
-            commands::skip_update_version,
-            menu::clipboard_item::popup_clipboard_item_menu,
-        ])
+        .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
+            if !startup_ready(invoke.message.webview().app_handle()) {
+                invoke.resolver.reject("Application startup is not ready");
+                return true;
+            }
+            commands(invoke)
+        })
         .on_menu_event(|app, event| {
-            menu::clipboard_item::handle_menu_event(app, event.id().as_ref());
+            if startup_ready(app) {
+                menu::clipboard_item::handle_menu_event(app, event.id().as_ref());
+            }
         })
         .setup(move |app| {
             let handle = app.handle().clone();
+
+            // No configured webview is created automatically (create=false). Resolve the
+            // storage pointer before initializing any settings, database, watcher or UI.
+            if let Err(err) = core::paths::app_data_dir(&handle) {
+                log::error!("storage startup preflight failed: {err:?}");
+                let exit_handle = handle.clone();
+                handle.dialog()
+                    .message(format!(
+                        "无法打开 Paste3000 的数据目录。请恢复原数据目录或修复存储配置后重新启动。程序没有切换到默认目录，也没有初始化新的剪贴板数据库。\n\nCould not open the Paste3000 data folder. Restore the configured folder and restart. No fallback history has been initialized.\n\n{err:#}"
+                    ))
+                    .title("Paste3000 — 数据目录不可用 / Storage unavailable")
+                    .kind(MessageDialogKind::Error)
+                    .show(move |_| exit_handle.exit(1));
+                return Ok(());
+            }
 
             // macOS：plugin 必须在 to_panel 前注册。
             #[cfg(target_os = "macos")]
@@ -259,6 +302,13 @@ pub fn run() {
                 log::warn!("autostart setting sync failed: {err}");
             }
 
+            // Use the exact declared window configuration, but only after the data
+            // services are initialized. A failed preflight never creates a webview.
+            let clipboard_config = handle.config().app.windows.iter()
+                .find(|config| config.label == window::CLIPBOARD_WINDOW_LABEL)
+                .context("clipboard window configuration missing")?;
+            tauri::WebviewWindowBuilder::from_config(&handle, clipboard_config)?.build()?;
+
             if let Err(err) = tray::init(&handle, &settings) {
                 log::error!("tray initialization failed: {err:?}");
             }
@@ -273,6 +323,8 @@ pub fn run() {
 
             #[cfg(target_os = "windows")]
             menu::context_window::init(&handle);
+
+            handle.state::<StartupReady>().0.store(true, Ordering::Release);
 
             if !settings.onboarding.completed {
                 if let Err(err) = window::open_onboarding(&handle) {
@@ -301,6 +353,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if !startup_ready(window.app_handle()) {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window::intercept_close_request(window) {
                     api.prevent_close();
@@ -310,6 +365,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app_handle, event| {
+            if !startup_ready(app_handle) {
+                // Includes ExitRequested: do not save any partial window state or grants.
+                return;
+            }
             // macOS 冷启动文件关联：`RunEvent::Ready` 早于系统投递的 `Opened`（多数情况），
             // 但二者顺序不保证。两端都经 backup 模块的就绪闸协调，谁先到都不会在未就绪时建窗。
             #[cfg(target_os = "macos")]
