@@ -34,11 +34,13 @@ use tauri::{Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 #[derive(Default)]
-struct StartupReady(AtomicBool);
+struct StartupReady {
+    ready: AtomicBool,
+}
 
 fn startup_ready(app: &tauri::AppHandle) -> bool {
     app.try_state::<StartupReady>()
-        .map(|state| state.0.load(Ordering::Acquire))
+        .map(|state| state.ready.load(Ordering::Acquire))
         .unwrap_or(false)
 }
 
@@ -109,7 +111,7 @@ pub fn run() {
     };
 
 
-    let commands = tauri::generate_handler![
+    let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
         commands::get_run_as_admin_status,
         commands::set_run_as_admin,
         commands::restart_as_admin,
@@ -324,7 +326,7 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             menu::context_window::init(&handle);
 
-            handle.state::<StartupReady>().0.store(true, Ordering::Release);
+            handle.state::<StartupReady>().ready.store(true, Ordering::Release);
 
             if !settings.onboarding.completed {
                 if let Err(err) = window::open_onboarding(&handle) {
