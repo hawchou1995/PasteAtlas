@@ -117,6 +117,9 @@
       "localData": {
         "title": "Storage Locations"
       },
+      "mcp": {
+        "title": "Local Agent Collaboration"
+      },
       "organizing": {
         "title": "Favorites & Notes"
       },
@@ -137,6 +140,9 @@
       },
       "source": {
         "title": "App Filters"
+      },
+      "sync": {
+        "title": "Encrypted sync"
       },
       "updates": {
         "title": "Updates"
@@ -276,7 +282,7 @@
           "title": "Image"
         },
         "imageOcr": {
-          "description": "Recognize new non-sensitive images on Windows locally (12 MB / 12 MP, 3 queued jobs). No upload; disabling stops new recognition and keeps indexed history.",
+          "description": "Built-in Windows background OCR never uploads (12 MB / 12 MP; up to 3 jobs). Optional manual local providers require consent. Turning off stops recognition and retains indexed history.",
           "title": "Local image OCR"
         },
         "maxImageMb": {
@@ -286,6 +292,20 @@
         "maxTextMb": {
           "description": "Text, HTML, or RTF larger than this is not saved to history. Set to 0 for no limit.",
           "title": "Maximum Text Capture Size"
+        },
+        "ocrPort": {
+          "description": "0 = default (PaddleX 8080; Umi-OCR 1224). Otherwise 1024–65535. Only 127.0.0.1 is supported.",
+          "invalid": "Port must be 0 (default) or an integer from 1024 to 65535.",
+          "title": "Local OCR port"
+        },
+        "ocrProvider": {
+          "description": "Built-in Windows OCR remains the background engine. Optional services are manual-only, local, separately installed and confirmed for each image.",
+          "options": {
+            "native": "Built-in Windows OCR",
+            "paddleX": "PaddleOCR / PaddleX",
+            "umiOcr": "Umi-OCR"
+          },
+          "title": "Manual OCR provider"
         },
         "order": {
           "controlLabel": "Manage",
@@ -447,22 +467,13 @@
           "controlLabel": "Open",
           "description": "Open the runtime log directory used for troubleshooting.",
           "title": "Log Directory"
-        },
-        "repairHtml": {
-          "confirmContent": "Found {{count}} eligible records. Convert to plain text and its subtype, retain original HTML for undo, and keep favorites, pins, groups, notes and timestamps?",
-          "controlLabel": "Check and repair",
-          "description": "Convert only confidently redundant wrappers; retain original HTML for undo. No history is deleted or merged.",
-          "empty": "No confidently misclassified records found.",
-          "success": "Repaired {{count}} history records.",
-          "title": "Repair old HTML classification"
-        },
-        "undoHtmlRepair": {
-          "confirmContent": "Restore original HTML for {{count}} records?",
-          "controlLabel": "Check and undo",
-          "description": "Restore original HTML from previous repairs; changed or deleted records are not overwritten.",
-          "empty": "No records can be restored.",
-          "success": "Restored {{count}} HTML records.",
-          "title": "Undo HTML history repair"
+        }
+      },
+      "mcp": {
+        "collaboration": {
+          "controlLabel": "Manage MCP",
+          "description": "Grant a local Agent 10 minutes of access to selected groups and reviewed text. Copy the MCP setup, revoke access, or review pending changes.",
+          "title": "Manage access and proposals"
         }
       },
       "organizing": {
@@ -607,6 +618,13 @@
           "title": "Ignored Apps"
         }
       },
+      "sync": {
+        "configure": {
+          "controlLabel": "Open sync",
+          "description": "Manually select text and encrypt locally before transfer. Imports require confirmation, skip duplicates, and never auto-upload history.",
+          "title": "Encrypted snapshots and append-only sync"
+        }
+      },
       "updates": {
         "autoCheck": {
           "description": "Off by default. Checks signed stable releases periodically; downloading and installing require confirmation. Builds without a signing channel never check online.",
@@ -690,6 +708,9 @@
       "data": {
         "title": "Data"
       },
+      "mcp": {
+        "title": "MCP"
+      },
       "organize": {
         "title": "History"
       },
@@ -701,6 +722,9 @@
       },
       "shortcuts": {
         "title": "Shortcuts"
+      },
+      "sync": {
+        "title": "Sync"
       },
       "workflow": {
         "title": "Interface"

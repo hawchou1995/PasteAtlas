@@ -3,6 +3,7 @@ mod ai;
 mod autostart;
 mod backup;
 mod clipboard;
+mod cloud_sync;
 mod commands;
 mod core;
 mod db;
@@ -16,6 +17,10 @@ mod menu;
 mod mouse;
 mod ocr;
 mod settings;
+mod sync_s3;
+mod sync_drive;
+#[cfg(test)]
+mod sync_baidu;
 mod shortcut;
 mod tray;
 mod update;
@@ -99,6 +104,8 @@ pub fn run() {
             commands::export_mcp_handoff,
             commands::mcp_publish_share,
             commands::mcp_preview_items,
+            commands::cloud_sync_export,
+            commands::cloud_sync_import,
             commands::mcp_apply_move,
             commands::mcp_read_proposal,
             commands::mcp_finish_proposal,
@@ -130,7 +137,6 @@ pub fn run() {
             commands::toggle_clipboard_item_pinned,
             commands::delete_clipboard_item,
             commands::clear_clipboard_items,
-            commands::maintain_html_history,
             commands::update_clipboard_item_note,
             commands::update_clipboard_item_group,
             commands::open_clipboard_item_link,

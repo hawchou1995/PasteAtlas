@@ -596,6 +596,43 @@ export interface McpReviewedItem {
   sourceId: string;
 }
 
+export type CloudSyncLocation =
+  | { kind: "local" }
+  | {
+      kind: "webDav";
+      request: { url: string; username: string; password: string };
+    }
+  | { kind: "s3"; request: { url: string } }
+  | { kind: "drive"; request: { snapshotId: string; accessToken: string } };
+
+export const cloudSyncExport = (
+  items: McpReviewedItem[],
+  passphrase: string,
+  location: CloudSyncLocation,
+) =>
+  call<boolean>(TAURI_COMMAND.CLOUD_SYNC_EXPORT, "commands:labels.cloudSync", {
+    items,
+    location,
+    passphrase,
+  });
+
+export interface CloudSyncImportResult {
+  approved: boolean;
+  appended: number;
+  skipped: number;
+}
+
+export const cloudSyncImport = (
+  passphrase: string,
+  location: CloudSyncLocation,
+  targetGroupId?: string,
+) =>
+  call<CloudSyncImportResult | null>(
+    TAURI_COMMAND.CLOUD_SYNC_IMPORT,
+    "commands:labels.cloudSync",
+    { location, passphrase, targetGroupId: targetGroupId ?? null },
+  );
+
 export interface McpProposalReview {
   proposal: McpProposal;
   items: McpSharedItem[];
@@ -1322,14 +1359,6 @@ export const deleteClipboardItem = async (
   getMessageApi().success(i18n.t("commands:messages.deleted"));
 
   return true;
-};
-
-export const maintainHtmlHistory = (undo: boolean, apply: boolean) => {
-  return call<number>(
-    TAURI_COMMAND.MAINTAIN_HTML_HISTORY,
-    "commands:labels.maintainHtmlHistory",
-    { apply, undo },
-  );
 };
 
 /**

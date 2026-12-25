@@ -4,6 +4,7 @@ import type { FC } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setWindowDirty } from "@/commands";
+import { getMessageApi } from "@/utils/feedback";
 import type { PreferenceSetting } from "../../types/preferences";
 import { translatePreferenceNumberSuffix } from "../../utils/preferenceI18n";
 import type { ControlProps } from "./types";
@@ -58,6 +59,15 @@ const NumberControl: FC<NumberControlProps> = (props) => {
     const min = control.min ?? 0;
     const max = control.max ?? Number.POSITIVE_INFINITY;
     const current = typeof draft === "number" ? draft : min;
+    if (
+      setting.id === "capture.ocrPort" &&
+      (!Number.isInteger(current) ||
+        (current !== 0 && (current < 1024 || current > 65_535)))
+    ) {
+      setDraft(value);
+      getMessageApi().warning(t("schema.settings.capture.ocrPort.invalid"));
+      return;
+    }
     const next = Math.min(max, Math.max(min, current));
     setDraft(next);
     await onChange(setting, next);

@@ -193,6 +193,8 @@ fn bounded(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.len() <= max && !value.contains('\0')
 }
 
+pub(crate) fn sync_safe_text(value: &str) -> bool { safe_text(value) }
+
 fn safe_text(value: &str) -> bool {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     if !bounded(value, MAX_ITEM_BYTES) || contains_secret(value) {
@@ -240,6 +242,30 @@ fn excluded_sources(app: &AppHandle) -> Vec<String> {
 async fn selected_item(pool: &SqlitePool, id: &str, excluded: &[String], allow_ocr: bool) -> Result<ReviewedItem> {
     sqlx::query_as::<_, Candidate>(SAFE_BY_ID).bind(allow_ocr).bind(id).fetch_optional(pool).await
         .map_err(|_| denied())?.and_then(|row| row.review(excluded, allow_ocr)).ok_or_else(denied)
+}
+
+/// One-shot cloud snapshot preparation: only the same reviewed, current, plain text.
+pub(crate) async fn reviewed_sync_items(
+    app: &AppHandle, pool: &SqlitePool, items: &[ReviewedItem],
+) -> Result<Vec<String>> {
+    if items.is_empty() || items.len() > MAX_ITEMS
+        || items.iter().map(|row| &row.item.id).collect::<std::collections::HashSet<_>>().len() != items.len() {
+        return Err(denied());
+    }
+    let settings = app.state::<SettingsStore>().snapshot();
+    let excluded = &settings.clipboard.filters.excluded_app_ids;
+    for row in items {
+        if row.item.kind != SharedKind::Text || !uuid(&row.item.id)
+            || selected_item(pool, &row.item.id, excluded, false).await? != *row {
+            return Err(denied());
+        }
+    }
+    app.state::<SettingsStore>().with_current(|current| {
+        if excluded != &current.clipboard.filters.excluded_app_ids {
+            return Err(denied());
+        }
+        Ok(items.iter().map(|row| row.item.text.clone()).collect())
+    })
 }
 
 /// Review candidates in the user's chosen group, never an external agent query.

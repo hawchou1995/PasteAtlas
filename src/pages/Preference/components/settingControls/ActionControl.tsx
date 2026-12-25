@@ -4,7 +4,7 @@ import type { TableColumnsType, TableProps } from "antd";
 import { Button, Modal, Space, Table, Tooltip } from "antd";
 import type { TFunction } from "i18next";
 import type { FC } from "react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   acquireWindowKeepalive,
@@ -16,7 +16,6 @@ import {
   getWindowLifecycleSnapshot,
   inspectHistoryBackup,
   listClipboardGroups,
-  maintainHtmlHistory,
   openExternalUrl,
   openOnboarding,
   openPreferenceDirectory,
@@ -32,20 +31,22 @@ import { GITHUB_URL } from "@/constants/urls";
 import { WINDOW_LABEL } from "@/constants/windows";
 import { resetSettings } from "@/stores/settings";
 import type { ClipboardGroupRecord } from "@/types/clipboard";
-import { getMessageApi, getModalApi } from "@/utils/feedback";
+import { getModalApi } from "@/utils/feedback";
 import { log } from "@/utils/log";
 import type { PreferenceSetting } from "../../types/preferences";
 import { translatePreferenceControlLabel } from "../../utils/preferenceI18n";
 import BackupExportModal from "../BackupExportModal";
 import ClipboardGroupManagerModal from "../ClipboardGroupManagerModal";
+import McpCollaborationModal from "../McpCollaborationModal";
 import ControlFrame from "./ControlFrame";
 
+const CloudSyncModal = lazy(() => import("../CloudSyncModal"));
+const CLOUD_SYNC_SETTING_ID = "sync.configure";
 const BACKUP_EXTENSION = "pasteatlasbak";
 const ABOUT_CHECK_UPDATES_SETTING_ID = "about.checkUpdates";
 const ABOUT_GITHUB_SETTING_ID = "about.github";
 const CLEAN_CACHE_SETTING_ID = "localData.cleanCache";
-const REPAIR_HTML_SETTING_ID = "localData.repairHtml";
-const UNDO_HTML_REPAIR_SETTING_ID = "localData.undoHtmlRepair";
+const MCP_COLLABORATION_SETTING_ID = "mcp.collaboration";
 const CUSTOM_GROUPS_SETTING_ID = "organizing.customGroups";
 const DATA_DIRECTORY_SETTING_ID = "localData.dataDirectory";
 const EXPORT_BACKUP_SETTING_ID = "backup.exportHistory";
@@ -104,6 +105,7 @@ const ActionControl: FC<ActionControlProps> = (props) => {
   const { t } = useTranslation(["preferences", "common"]);
   const { disabled, setting, storageLocation, onActionComplete } = props;
   const [loading, setLoading] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [groupManagerOpen, setGroupManagerOpen] = useState(false);
   const [groupManagerGroups, setGroupManagerGroups] = useState<
@@ -323,47 +325,9 @@ const ActionControl: FC<ActionControlProps> = (props) => {
     markActionComplete();
   };
 
-  const confirmHtmlMaintenance = async (undo: boolean) => {
-    const prefix = undo
-      ? "preferences:schema.settings.localData.undoHtmlRepair"
-      : "preferences:schema.settings.localData.repairHtml";
-    setLoading(true);
-    try {
-      const count = await runWithKeepalive("preview-html-maintenance", () => {
-        return maintainHtmlHistory(undo, false);
-      });
-      if (!count) {
-        getMessageApi().info(t(`${prefix}.empty`));
-        return;
-      }
-      getModalApi().confirm({
-        cancelText: t("common:actions.cancel"),
-        centered: true,
-        content: t(`${prefix}.confirmContent`, { count }),
-        okText: t(`${prefix}.controlLabel`),
-        onOk: async () => {
-          const changed = await runWithKeepalive(
-            "apply-html-maintenance",
-            () => {
-              return maintainHtmlHistory(undo, true);
-            },
-          );
-          getMessageApi().success(t(`${prefix}.success`, { count: changed }));
-          markActionComplete();
-        },
-        title: t(`${prefix}.title`),
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleClick = async () => {
-    if (
-      setting.id === REPAIR_HTML_SETTING_ID ||
-      setting.id === UNDO_HTML_REPAIR_SETTING_ID
-    ) {
-      await confirmHtmlMaintenance(setting.id === UNDO_HTML_REPAIR_SETTING_ID);
+    if (setting.id === CLOUD_SYNC_SETTING_ID) {
+      setSyncModalOpen(true);
       return;
     }
     if (setting.id === ABOUT_CHECK_UPDATES_SETTING_ID) {
@@ -390,7 +354,10 @@ const ActionControl: FC<ActionControlProps> = (props) => {
       return;
     }
 
-    if (setting.id === CUSTOM_GROUPS_SETTING_ID) {
+    if (
+      setting.id === CUSTOM_GROUPS_SETTING_ID ||
+      setting.id === MCP_COLLABORATION_SETTING_ID
+    ) {
       await openGroupManager();
       return;
     }
@@ -495,6 +462,12 @@ const ActionControl: FC<ActionControlProps> = (props) => {
         </Button>
       </ControlFrame>
 
+      {setting.id === CLOUD_SYNC_SETTING_ID && syncModalOpen ? (
+        <Suspense fallback={null}>
+          <CloudSyncModal onClose={() => setSyncModalOpen(false)} />
+        </Suspense>
+      ) : null}
+
       {setting.id === EXPORT_BACKUP_SETTING_ID ? (
         <BackupExportModal
           onCancel={closeExportModal}
@@ -509,6 +482,14 @@ const ActionControl: FC<ActionControlProps> = (props) => {
           onCancel={closeGroupManager}
           onSaved={handleGroupManagerSaved}
           open={groupManagerOpen}
+        />
+      ) : null}
+
+      {setting.id === MCP_COLLABORATION_SETTING_ID && groupManagerOpen ? (
+        <McpCollaborationModal
+          groups={groupManagerGroups}
+          onChanged={handleGroupManagerSaved}
+          onClose={closeGroupManager}
         />
       ) : null}
 

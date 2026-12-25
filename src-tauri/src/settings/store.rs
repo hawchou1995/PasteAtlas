@@ -35,6 +35,9 @@ struct SettingsSnapshot {
 
 impl SettingsSnapshot {
     fn loaded(mut settings: Settings) -> Self {
+        if (1..1024).contains(&settings.clipboard.capture.ocr_port) {
+            settings.clipboard.capture.ocr_port = 0;
+        }
         if super::validate_theme_css(&settings.appearance.custom_theme_css).is_err() {
             settings.appearance.custom_theme_css.clear();
             log::warn!("invalid theme CSS in settings; theme disabled");
@@ -260,6 +263,9 @@ fn write_atomic(path: &Path, settings: &Settings) -> Result<()> {
 
 /// 校验设置之间的跨字段约束，避免非法配置写入磁盘。
 fn validate_settings(settings: &Settings) -> Result<()> {
+    if (1..1024).contains(&settings.clipboard.capture.ocr_port) {
+        return Err(AppError::Clipboard("OCR port must be 0 or 1024–65535".into()));
+    }
     super::validate_theme_css(&settings.appearance.custom_theme_css)?;
     validate_window_open_group(&settings.clipboard.window.select_group_on_open)?;
 
@@ -413,6 +419,18 @@ mod tests {
             base,
             serde_json::json!({"itemActions": ["copy", "pastePlain"]})
         );
+    }
+
+    #[test]
+    fn validate_settings_rejects_reserved_ocr_port_and_preserves_defaults() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.clipboard.capture.ocr_provider, super::super::OcrProvider::Native);
+        assert_eq!(settings.clipboard.capture.ocr_port, 0);
+        assert!(validate_settings(&settings).is_ok());
+        settings.clipboard.capture.ocr_port = 80;
+        assert!(validate_settings(&settings).is_err());
+        settings.clipboard.capture.ocr_port = 1224;
+        assert!(validate_settings(&settings).is_ok());
     }
 
     #[test]

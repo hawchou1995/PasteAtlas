@@ -1,7 +1,8 @@
 pub mod apps;
 pub mod file_icons;
 pub mod groups;
-pub mod html_repair;
+#[cfg(test)]
+mod html_repair;
 pub mod init;
 pub mod items;
 pub mod models;

@@ -265,6 +265,8 @@ const McpCollaborationModal: FC<Props> = ({ groups, onClose, onChanged }) => {
     <Modal
       closable={!busy}
       footer={null}
+      keyboard={!busy}
+      mask={{ closable: !busy }}
       onCancel={onClose}
       open
       title={msg("title")}

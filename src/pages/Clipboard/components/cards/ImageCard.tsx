@@ -7,7 +7,6 @@ import {
   copyAiResult,
   recognizeClipboardImage,
   saveOcrLayout,
-  setClipboardWindowAutoHideSuspended,
 } from "@/commands";
 import AssetImage from "@/components/AssetImage";
 import { settingsState } from "@/stores/settings";
@@ -25,7 +24,12 @@ const ImageCard: FC<ClipboardItem> = (props) => {
   const style: CSSProperties = {
     maxHeight: clipboard.display.imageMaxHeight,
   };
-  const enabled = clipboard.capture.imageOcr && !isMac && !isSensitive;
+  const customOcr = clipboard.capture.ocrProvider !== "native";
+  const enabled =
+    clipboard.capture.image &&
+    clipboard.capture.imageOcr &&
+    (!isMac || customOcr) &&
+    !isSensitive;
 
   const handleRecognize = async () => {
     if (busy || !enabled) return;
@@ -50,17 +54,12 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     if (busy || !enabled) return;
     setBusy(true);
     try {
-      await setClipboardWindowAutoHideSuspended(true);
       if (await saveOcrLayout(id))
         getMessageApi().success(t("ocr.layoutSaved"));
     } catch {
       // Native command reports recognition and export errors.
     } finally {
-      try {
-        await setClipboardWindowAutoHideSuspended(false);
-      } finally {
-        setBusy(false);
-      }
+      setBusy(false);
     }
   };
   return (
@@ -105,6 +104,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
           >
             <p className="text-ant-secondary text-xs">{t("ocr.warning")}</p>
             <Input.TextArea
+              aria-label={t("ocr.title")}
               autoSize={{ maxRows: 12, minRows: 4 }}
               readOnly
               value={result}

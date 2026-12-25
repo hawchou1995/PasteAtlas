@@ -20,6 +20,10 @@ export const PREFERENCE_TAB_META: Record<PreferenceTabId, PreferenceTabMeta> = {
     activeClass: "bg-ant-fill-secondary text-ant-text",
     icon: "i-lucide:database",
   },
+  mcp: {
+    activeClass: "bg-ant-fill-secondary text-ant-text",
+    icon: "i-lucide:plug",
+  },
   organize: {
     activeClass: "bg-ant-fill-secondary text-ant-text",
     icon: "i-lucide:history",
@@ -35,6 +39,10 @@ export const PREFERENCE_TAB_META: Record<PreferenceTabId, PreferenceTabMeta> = {
   shortcuts: {
     activeClass: "bg-ant-fill-secondary text-ant-text",
     icon: "i-lucide:keyboard",
+  },
+  sync: {
+    activeClass: "bg-ant-fill-secondary text-ant-text",
+    icon: "i-lucide:cloud-sync",
   },
   workflow: {
     activeClass: "bg-ant-fill-secondary text-ant-text",

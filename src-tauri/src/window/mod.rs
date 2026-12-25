@@ -12,7 +12,7 @@ pub mod windows;
 pub use macos::handle_reopen;
 pub use state::WindowStateStore;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window};
@@ -48,6 +48,23 @@ struct PreferenceHighlightPayload {
 static CLIPBOARD_WINDOW_PINNED: AtomicBool = AtomicBool::new(false);
 /// 剪贴板窗口自动隐藏的临时暂停状态，用于系统文件选择等会短暂转移焦点的原生交互。
 static CLIPBOARD_WINDOW_AUTO_HIDE_SUSPENDED: AtomicBool = AtomicBool::new(false);
+// Native OCR commands hold a scoped lease independently of the legacy UI boolean.
+static CLIPBOARD_DIALOG_LEASES: AtomicUsize = AtomicUsize::new(0);
+
+#[must_use]
+pub(crate) struct ClipboardDialogLease { _private: () }
+
+impl Drop for ClipboardDialogLease {
+    fn drop(&mut self) {
+        CLIPBOARD_DIALOG_LEASES.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+pub(crate) fn keep_clipboard_visible_for_dialog() -> ClipboardDialogLease {
+    CLIPBOARD_DIALOG_LEASES.fetch_add(1, Ordering::AcqRel);
+    ClipboardDialogLease { _private: () }
+}
+
 
 /// 返回用户是否显式固定剪贴板窗口；复制后隐藏等路径仍需读取这个用户态开关。
 pub fn is_clipboard_window_pinned() -> bool {
@@ -58,6 +75,7 @@ pub fn is_clipboard_window_pinned() -> bool {
 pub fn should_auto_hide_clipboard_window() -> bool {
     !CLIPBOARD_WINDOW_PINNED.load(Ordering::Relaxed)
         && !CLIPBOARD_WINDOW_AUTO_HIDE_SUSPENDED.load(Ordering::Relaxed)
+        && CLIPBOARD_DIALOG_LEASES.load(Ordering::Acquire) == 0
 }
 
 /// 设置用户控制的剪贴板窗口固定态。
@@ -430,4 +448,23 @@ pub fn take_pending_preference_highlight() -> Option<String> {
             poisoned.into_inner()
         });
     guard.take()
+}
+
+
+#[cfg(test)]
+mod scoped_dialog_tests {
+    use super::*;
+
+    #[test]
+    fn dialog_leases_are_independent_and_released_on_drop() {
+        let first = keep_clipboard_visible_for_dialog();
+        let second = keep_clipboard_visible_for_dialog();
+        assert_eq!(CLIPBOARD_DIALOG_LEASES.load(Ordering::Acquire), 2);
+        assert!(!should_auto_hide_clipboard_window());
+        drop(first);
+        assert_eq!(CLIPBOARD_DIALOG_LEASES.load(Ordering::Acquire), 1);
+        assert!(!should_auto_hide_clipboard_window());
+        drop(second);
+        assert_eq!(CLIPBOARD_DIALOG_LEASES.load(Ordering::Acquire), 0);
+    }
 }

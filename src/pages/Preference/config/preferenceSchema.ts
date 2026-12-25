@@ -74,12 +74,48 @@ export const preferenceTabs: PreferenceTab[] = [
           },
           {
             control: { type: "switch" },
+            disabledWhen: (settings) => !settings.clipboard.capture.image,
             id: "capture.imageOcr",
             keywords: ["ocr", "image", "local"],
             path: ["clipboard", "capture", "imageOcr"],
             value: (settings) => {
               return settings.clipboard.capture.imageOcr;
             },
+          },
+          {
+            control: {
+              options: [
+                { value: "native" },
+                { value: "paddleX" },
+                { value: "umiOcr" },
+              ],
+              type: "select",
+            },
+            disabledWhen: (settings) =>
+              !settings.clipboard.capture.image ||
+              !settings.clipboard.capture.imageOcr,
+            id: "capture.ocrProvider",
+            keywords: [
+              "ocr",
+              "PaddleOCR",
+              "PaddleX",
+              "Umi-OCR",
+              "provider",
+              "local",
+            ],
+            path: ["clipboard", "capture", "ocrProvider"],
+            value: (settings) => settings.clipboard.capture.ocrProvider,
+          },
+          {
+            control: { max: 65535, min: 0, type: "number" },
+            disabledWhen: (settings) =>
+              !settings.clipboard.capture.image ||
+              !settings.clipboard.capture.imageOcr ||
+              settings.clipboard.capture.ocrProvider === "native",
+            id: "capture.ocrPort",
+            keywords: ["ocr", "provider", "local", "loopback", "port"],
+            path: ["clipboard", "capture", "ocrPort"],
+            value: (settings) => settings.clipboard.capture.ocrPort,
           },
           {
             control: { type: "switch" },
@@ -779,6 +815,45 @@ export const preferenceTabs: PreferenceTab[] = [
     ],
   },
   {
+    icon: "i-lucide:plug",
+    id: "mcp",
+    sections: [
+      {
+        id: "mcp",
+        settings: [
+          {
+            control: { type: "action" },
+            id: "mcp.collaboration",
+            keywords: ["mcp", "agent", "ai", "stdio", "magpie", "grant"],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    icon: "i-lucide:cloud-sync",
+    id: "sync",
+    sections: [
+      {
+        id: "sync",
+        settings: [
+          {
+            control: { type: "action" },
+            id: "sync.configure",
+            keywords: [
+              "sync",
+              "cloud",
+              "WebDAV",
+              "S3",
+              "Google Drive",
+              "Baidu",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     icon: "i-lucide:database",
     id: "data",
     sections: [
@@ -799,16 +874,6 @@ export const preferenceTabs: PreferenceTab[] = [
             control: { type: "action" },
             id: "localData.cleanCache",
             keywords: ["cache", "clean", "storage"],
-          },
-          {
-            control: { type: "action" },
-            id: "localData.repairHtml",
-            keywords: ["html", "plain", "history", "repair"],
-          },
-          {
-            control: { type: "action" },
-            id: "localData.undoHtmlRepair",
-            keywords: ["html", "history", "undo"],
           },
         ],
       },

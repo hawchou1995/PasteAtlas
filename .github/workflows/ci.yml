@@ -20,6 +20,8 @@ jobs:
       - run: pnpm tsc
       - run: pnpm test:theme
       - run: pnpm test:brand
+      - run: node --test scripts/test-preference-mcp.mjs
+      - run: python scripts/test-history-hot-path.py
       - run: node --test scripts/test-mcp-theme.mjs
       - run: pnpm exec tsx --test scripts/test-reviewed-theme.ts
       - run: node --test scripts/check-preference-update.mjs

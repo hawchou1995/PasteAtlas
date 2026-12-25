@@ -176,6 +176,10 @@ pub struct Capture {
     pub files: bool,
     /// Local OCR for new eligible images.
     pub image_ocr: bool,
+    /// Optional manual-only local OCR provider; background recognition remains native.
+    pub ocr_provider: OcrProvider,
+    /// 0 selects the documented provider default; otherwise an explicit loopback port.
+    pub ocr_port: u16,
     /// 文本最大收录大小，单位 MB。0 = 不限制。
     pub max_text_mb: u32,
     /// 图片最大收录大小，单位 MB。`0` = 不限制。
@@ -193,11 +197,22 @@ impl Default for Capture {
             image: true,
             files: true,
             image_ocr: true,
+            ocr_provider: OcrProvider::Native,
+            ocr_port: 0,
             max_text_mb: 4,
             max_image_mb: 100,
             order: CaptureKind::default_order(),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum OcrProvider {
+    #[default]
+    Native,
+    PaddleX,
+    UmiOcr,
 }
 
 impl Capture {
