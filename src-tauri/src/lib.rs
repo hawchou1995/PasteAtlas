@@ -64,9 +64,37 @@ async fn await_startup_status(mut status: tokio::sync::watch::Receiver<StartupSt
     ready.map(|status| *status == StartupStatus::Ready).unwrap_or(false)
 }
 
+fn startup_exit_code(status: StartupStatus, runtime_code: i32) -> i32 {
+    if status == StartupStatus::Failed {
+        1
+    } else {
+        runtime_code
+    }
+}
+
 #[cfg(test)]
 mod startup_tests {
     use super::*;
+
+    #[test]
+    fn startup_failure_is_reported_even_when_runtime_returns_success() {
+        let state = StartupReady::default();
+        let observed = state.0.subscribe();
+        state.0.send_replace(StartupStatus::Failed);
+        // The final state remains readable after the app has dropped its sender.
+        drop(state);
+        assert_eq!(startup_exit_code(*observed.borrow(), 0), 1);
+        assert_eq!(startup_exit_code(*observed.borrow(), 1), 1);
+    }
+
+    #[test]
+    fn pending_and_ready_preserve_runtime_exit_code() {
+        for status in [StartupStatus::Pending, StartupStatus::Ready] {
+            for code in [0, 1, 7, -1] {
+                assert_eq!(startup_exit_code(status, code), code);
+            }
+        }
+    }
 
     #[tokio::test]
     async fn activation_waits_for_successful_startup() {
@@ -158,8 +186,13 @@ pub fn run() {
         .targets(log_targets)
         .build();
 
+    // Keep the terminal startup status independently of the app. The Wry
+    // 2.11.3 event loop can discard a requested nonzero exit code; the watch
+    // receiver remains readable even after normal Tauri exit cleanup.
+    let startup = StartupReady::default();
+    let startup_result = startup.0.subscribe();
     let builder = tauri::Builder::default()
-        .manage(StartupReady::default())
+        .manage(startup)
         .plugin(tauri_plugin_single_instance::init(
             |app_handle, argv, _cwd| {
                 // Windows single-instance 2.4.2 calls this synchronously from WM_COPYDATA.
@@ -313,7 +346,7 @@ pub fn run() {
         commands::skip_update_version,
         menu::clipboard_item::popup_clipboard_item_menu,
     ];
-    builder
+    let runtime_code = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(core::prevent_default::init())
@@ -462,7 +495,7 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app_handle, event| {
+        .run_return(|app_handle, event| {
             if !startup_ready(app_handle) {
                 // Includes ExitRequested: do not save any partial window state or grants.
                 return;
@@ -521,6 +554,10 @@ pub fn run() {
                 }
             }
         });
+    // run_return still delivers RunEvent::Exit and performs Tauri cleanup.
+    // Only a known failed preflight overrides the underlying event-loop code.
+    let final_code = startup_exit_code(*startup_result.borrow(), runtime_code);
+    std::process::exit(final_code);
 }
 
 fn show_default_foreground_window(app_handle: &tauri::AppHandle) -> core::Result<()> {
