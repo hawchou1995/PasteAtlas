@@ -25,22 +25,22 @@ tie-breaker.
 
 ## Task 1: Host baseline contract
 
-- [ ] Add synthetic in-memory fixture tests against current production
+- [x] Add synthetic in-memory fixture tests against current production
   repository (real migration sequence, one test DB per fixture).
-- [ ] Include explicit vs tab filter precedence, quoted group ID, pin/favorite,
+- [x] Include explicit vs tab filter precedence, quoted group ID, pin/favorite,
   sort ties, CJK and LIKE escapes/FTS, list/count pagination, duplicate hashes
   as distinct rows, source app join, image/files/text projection and single row
   refresh. Assert the host redaction step on DB-returned sensitive text while
   the full content remains unchanged.
-- [ ] Run hosted Windows tests before implementation. Existing 0.5.2 and
+- [x] Run hosted Windows tests before implementation. Existing 0.5.2 and
   alpha.12 data recovery gate remains independent.
 
 ## Task 2: Shared query seam
 
-- [ ] Add default-feature Serde contract tests (existing camelCase keys/enum
+- [x] Add default-feature Serde contract tests (existing camelCase keys/enum
   tags + defaults) and move existing keyword escape tests. Add sqlite-types
   query shape test for bind placeholders and page/count predicate parity.
-- [ ] Move original data types and query construction into
+- [x] Move original data types and query construction into
   `crates/paste-core/src/history_query.rs`; read-only query API uses the existing
   SQLx optional dependency. Tauri re-exports original types and delegates
   query construction; preserve its asynchronous executors and all host-only
@@ -50,7 +50,7 @@ tie-breaker.
 
 ## Task 3: Candidate checks
 
-- [ ] Bump candidate version to alpha.13 (package.json, app/core Cargo.toml
+- [x] Bump candidate version to alpha.13 (package.json, app/core Cargo.toml
   and lockfile package entries; both changelogs). No dependency or toolchain
   version changes.
 - [ ] Verify migrations byte-identical, write code unchanged, parameter
@@ -58,3 +58,10 @@ tie-breaker.
 - [ ] Hosted Windows CI incl installer smoke, shared core default and explicit
   sqlite-types tests. Candidate only, no main merge/release or user-machine
   install. Report baseline and extraction results separately.
+
+Baseline evidence: `51783303012` Windows cargo test step success at
+`ea89f5be8596faa48a5558a3f5658c22593d34cf`; the first fixture-only compile
+run had a timestamp test-literal type mismatch corrected, with no product code change.
+Expected RED: `51782467633` shared-core job error E0432 missing
+`paste3000_core::history_query` at `a35cffb8dd5b68b9a57d95d0493d9d29eada8855`;
+remaining redundant jobs canceled after red evidence. The red contract is restored verbatim.

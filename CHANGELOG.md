@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.13] - Candidate
+
+- Extract the unchanged internal history query request and bound SQLite list/count/single-row builders into the shared Rust core. Preserve the existing data schema, filtering, projection, ordering, paging, Tauri executor and privacy redaction.
+
 ## [0.6.0-alpha.12] - Candidate
 
 - Fail closed when the configured data folder or storage manifest cannot be opened or validated; preserve the configured pointer and show a native startup error instead of opening empty default history. Read-only early elevation uses the same validation.

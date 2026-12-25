@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "paste3000-core"
-version = "0.6.0-alpha.12"
+version = "0.6.0-alpha.13"
 dependencies = [
  "regex",
  "serde",
