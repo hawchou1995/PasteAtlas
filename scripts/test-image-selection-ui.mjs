@@ -22,6 +22,8 @@ await server.listen();
 const address = server.httpServer.address();
 const browser = await chromium.launch({ headless: true });
 const results = [];
+let lastPage;
+let lastErrors = [];
 const synthetic =
   '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240"><rect width="600" height="240" fill="#f0efea"/><text x="40" y="56" font-family="sans-serif" font-size="32" textLength="150" lengthAdjust="spacingAndGlyphs">ABC</text><text x="40" y="126" font-size="32" textLength="150" lengthAdjust="spacingAndGlyphs">\u4e2d\u6587\u7532</text></svg>';
 try {
@@ -35,7 +37,12 @@ try {
     });
     const page = await context.newPage();
     const errors = [];
+    lastPage = page;
+    lastErrors = errors;
     page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
     await page.route("http://asset.localhost/**", (route) =>
       route.fulfill({ body: synthetic, contentType: "image/svg+xml" }),
     );
@@ -130,6 +137,28 @@ try {
     });
     await context.close();
   }
+} catch (error) {
+  if (lastPage) {
+    await lastPage
+      .screenshot({ path: resolve(out, "failure.png") })
+      .catch(() => undefined);
+    const visible = await lastPage
+      .locator("body")
+      .innerText()
+      .catch(() => "");
+    await writeFile(
+      resolve(out, "failure.json"),
+      JSON.stringify(
+        { errors: lastErrors, failure: String(error), visible },
+        null,
+        2,
+      ),
+    );
+    process.stderr.write(
+      `${JSON.stringify({ errors: lastErrors, failure: String(error), visible })}\n`,
+    );
+  }
+  throw error;
 } finally {
   await browser.close();
   await server.close();

@@ -40,6 +40,10 @@ const fixture = {
   unexpected: [] as string[],
 };
 Object.assign(window, { imageSelectionFixture: fixture });
+// The OS plugin is populated by the native host before app module evaluation.
+Object.assign(window, {
+  __TAURI_OS_PLUGIN_INTERNALS__: { platform: "windows" },
+});
 mockWindows("clipboard");
 mockConvertFileSrc("windows");
 mockIPC(
