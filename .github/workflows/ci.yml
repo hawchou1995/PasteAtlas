@@ -93,12 +93,8 @@ jobs:
           cargo +nightly-2026-09-08 tree --locked | Set-Content dependency-tree.txt
           if ($LASTEXITCODE) { throw 'Dependency tree failed' }
           Get-FileHash -LiteralPath target/release/paste3000-ocr-paddle.exe -Algorithm SHA256 | ConvertTo-Json | Set-Content worker-sha256.json
-      - name: Synthetic tiny model inference
-        shell: pwsh
-        working-directory: integrations/ocr-paddle
-        run: |
-          ./test-model-guest.ps1 -Preset tiny
-          Copy-Item -LiteralPath guest-model-smoke.json -Destination guest-tiny.json
+      - name: Tiny model verification unavailable
+        run: Write-Host 'Tiny pack is not built or verified; no approved reachable distribution source.'
       - name: Synthetic small model inference
         shell: pwsh
         working-directory: integrations/ocr-paddle
@@ -109,7 +105,7 @@ jobs:
         shell: pwsh
         working-directory: integrations/ocr-paddle
         run: |
-          foreach ($preset in @('tiny','small')) {
+          foreach ($preset in @('small')) {
             $package = Join-Path $env:RUNNER_TEMP "paste3000-ocr-$preset"
             $models = Join-Path $package 'models'
             New-Item -ItemType Directory -Path $models -Force | Out-Null
@@ -128,7 +124,6 @@ jobs:
             integrations/ocr-paddle/Cargo.lock
             integrations/ocr-paddle/dependency-tree.txt
             integrations/ocr-paddle/worker-sha256.json
-            integrations/ocr-paddle/guest-tiny.json
             integrations/ocr-paddle/guest-small.json
             integrations/ocr-paddle/paste3000-ocr-*.zip
           if-no-files-found: warn

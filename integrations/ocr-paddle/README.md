@@ -104,3 +104,18 @@ candidate. No physical PC changes.
 
 Current validation: source pin and upstream manifest/notice reviewed; no Rust
 build or actual model inference performed locally.
+
+### Small pack source available without ModelScope access
+
+The public official Snow Shot 1.9.6 portable release is an alternative source
+for the exact three pinned small model files under
+`bin/assets/ocr/models/ppocrv6-small-463ea9f/` in its release manifest:
+https://github.com/mg-chao/snow-shot/releases/download/v1.9.6_snow-shot/snow-shot-1.9.6-windows-x64-portable.manifest.json
+
+The guest script downloads the release ZIP only inside GitHub-hosted Windows
+CI (80,341,848 bytes, SHA-256
+`f04d75befb98c6fb93eb902c0a57fad1871518d38fd976fe73d22b57e10bac56`),
+verifies the whole archive, reads only the three model entries and rechecks
+their individual pinned sizes and SHA-256 hashes. No Snow Shot binary or
+unrelated member is extracted or executed. CI does not build or claim a
+verified tiny pack while the original ModelScope route is unavailable.

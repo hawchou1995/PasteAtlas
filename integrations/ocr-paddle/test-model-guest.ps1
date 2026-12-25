@@ -14,49 +14,85 @@ $dest=Join-Path $models $Preset
 if(Test-Path -LiteralPath $dest){throw 'Expected fresh model bundle in the CI guest'}
 New-Item -ItemType Directory -Path $dest -Force|Out-Null
 
-# CI provisioning only: no auth, no arbitrary URL provided by input, bounded
-# downloads from the checked-in official manifest, then exact SHA-256/length check.
-# ModelScope may redirect to its CDN; HTTPS final URL is required; no binary executed.
+# CI provisioning only. The public Snow Shot v1.9.6 portable release contains
+# the exact pinned small bundle, independently listed in the release manifest:
+# https://github.com/mg-chao/snow-shot/releases/download/v1.9.6_snow-shot/snow-shot-1.9.6-windows-x64-portable.manifest.json
+# Download only inside the disposable runner. Never run or extract the app.
+# Tiny and medium have no independently verified equivalent release archive.
 $http=[Net.Http.HttpClient]::new()
-$http.Timeout=[TimeSpan]::FromSeconds(90)
+$http.Timeout=[TimeSpan]::FromSeconds(180)
+function Copy-VerifiedStream($stream,[string]$target,[long]$size,[string]$sha,$token){
+    $tmp=$target+'.partial'
+    $file=$null
+    try {
+        $file=[IO.File]::Open($tmp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        $buf=[byte[]]::new(65536)
+        $count=0L
+        while(($n=$stream.ReadAsync($buf,0,$buf.Length,$token).GetAwaiter().GetResult()) -gt 0){
+            $count += $n
+            if($count -gt $size){throw 'Oversized source'}
+            $file.Write($buf,0,$n)
+        }
+        if($count -ne $size){throw 'Truncated source'}
+        $file.Dispose();$file=$null
+        if((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sha){throw 'Source SHA256 mismatch'}
+        [IO.File]::Move($tmp,$target)
+    } finally {
+        if($file){$file.Dispose()}
+        if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}
+    }
+}
+function Save-VerifiedDownload([string]$url,[string]$target,[long]$size,[string]$sha){
+    $cts=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(180))
+    $response=$null;$stream=$null
+    try {
+        $response=$http.GetAsync([Uri]$url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cts.Token).GetAwaiter().GetResult()
+        [void]$response.EnsureSuccessStatusCode()
+        if($response.RequestMessage.RequestUri.Scheme -ne 'https'){throw 'Model download TLS required'}
+        if($null -ne $response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -ne $size){throw 'Source content length mismatch'}
+        $stream=$response.Content.ReadAsStreamAsync($cts.Token).GetAwaiter().GetResult()
+        Copy-VerifiedStream $stream $target $size $sha $cts.Token
+    } finally {
+        if($stream){$stream.Dispose()}
+        if($response){$response.Dispose()}
+        $cts.Dispose()
+    }
+}
 try {
-    foreach($asset in $model.files){
-        if($asset.name -notmatch '^[a-zA-Z0-9_.-]+$' -or $asset.name -in @('.','..') -or
-           $asset.sha256 -notmatch '^[a-f0-9]{64}$' -or $asset.size -lt 1 -or $asset.size -gt 104857600 -or
-           $asset.url -notlike 'https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/*'){
-            throw 'Invalid pinned asset manifest'
+    $archive=$null;$bundle=$null
+    try {
+        if($Preset -eq 'small'){
+            $archive=Join-Path $env:RUNNER_TEMP ('snow-shot-1.9.6-ocr-source-'+[Guid]::NewGuid()+'.zip')
+            $url='https://github.com/mg-chao/snow-shot/releases/download/v1.9.6_snow-shot/snow-shot-1.9.6-windows-x64-portable.zip'
+            Save-VerifiedDownload $url $archive 80341848 'f04d75befb98c6fb93eb902c0a57fad1871518d38fd976fe73d22b57e10bac56'
+            Add-Type -AssemblyName System.IO.Compression
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $bundle=[IO.Compression.ZipFile]::OpenRead($archive)
         }
-        $tmp=Join-Path $dest ($asset.name+'.partial')
-        $final=Join-Path $dest $asset.name
-        $cts=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(90))
-        $response=$null;$stream=$null;$file=$null
-        try {
-            $response=$http.GetAsync([Uri]$asset.url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead,$cts.Token).GetAwaiter().GetResult()
-            [void]$response.EnsureSuccessStatusCode()
-            if($response.RequestMessage.RequestUri.Scheme -ne 'https'){throw 'Model download TLS required'}
-            if($null -ne $response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -ne $asset.size){throw 'Model content length mismatch'}
-            $stream=$response.Content.ReadAsStreamAsync($cts.Token).GetAwaiter().GetResult()
-            $file=[IO.File]::Open($tmp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
-            $buf=[byte[]]::new(65536)
-            $count=0L
-            while(($n=$stream.ReadAsync($buf,0,$buf.Length,$cts.Token).GetAwaiter().GetResult()) -gt 0){
-                $count += $n
-                if($count -gt $asset.size){throw 'Oversized model response'}
-                $file.Write($buf,0,$n)
+        foreach($asset in $model.files){
+            if($asset.name -notmatch '^[a-zA-Z0-9_.-]+$' -or $asset.name -in @('.','..') -or
+               $asset.sha256 -notmatch '^[a-f0-9]{64}$' -or $asset.size -lt 1 -or $asset.size -gt 104857600 -or
+               $asset.url -notlike 'https://www.modelscope.cn/models/mgchao/SnowShotOCR/resolve/master/PP-OCRv6/*'){
+                throw 'Invalid pinned asset manifest'
             }
-            if($count -ne $asset.size){throw 'Truncated model response'}
-            $file.Dispose();$file=$null
-            if((Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash.ToLowerInvariant() -ne $asset.sha256){throw 'Model SHA256 mismatch'}
-            [IO.File]::Move($tmp,$final)
-        } finally {
-            if($file){$file.Dispose()}
-            if($stream){$stream.Dispose()}
-            if($response){$response.Dispose()}
-            $cts.Dispose()
+            $final=Join-Path $dest $asset.name
+            if($bundle){
+                $name='bin/assets/ocr/models/ppocrv6-small-463ea9f/'+$asset.name
+                $entries=@($bundle.Entries | Where-Object FullName -ceq $name)
+                if($entries.Count -ne 1 -or $entries[0].Length -ne $asset.size){throw 'Exact release model entry missing or invalid'}
+                $stream=$entries[0].Open()
+                $cts=[Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(60))
+                try{Copy-VerifiedStream $stream $final $asset.size $asset.sha256 $cts.Token}
+                finally{$stream.Dispose();$cts.Dispose()}
+            } else {
+                Save-VerifiedDownload $asset.url $final $asset.size $asset.sha256
+            }
         }
+    } finally {
+        if($bundle){$bundle.Dispose()}
+        if($archive -and (Test-Path -LiteralPath $archive)){Remove-Item -LiteralPath $archive}
     }
 } finally {$http.Dispose()}
-
 # Use only a known generated image, never a clipboard or user file.
 Add-Type -AssemblyName System.Drawing
 $img=[Drawing.Bitmap]::new(600,200)
