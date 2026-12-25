@@ -81,7 +81,7 @@ fn list_url(name: &str) -> Result<Url> {
         .append_pair("spaces", "appDataFolder")
         .append_pair("q", &query)
         .append_pair("pageSize", "2")
-        .append_pair("fields", &format!("nextPageToken,files({FIELDS})"));
+        .append_pair("fields", &format!("nextPageToken,incompleteSearch,files({FIELDS})"));
     Ok(endpoint)
 }
 
@@ -129,13 +129,15 @@ impl DriveFile {
 struct DriveList {
     files: Vec<DriveFile>,
     next_page_token: Option<String>,
+    #[serde(default)]
+    incomplete_search: bool,
 }
 
 fn exact_file(body: &[u8], name: &str) -> Result<Option<DriveFile>> {
     let mut list: DriveList = serde_json::from_slice(body)
         .map_err(|_| failure("Invalid Drive snapshot listing"))?;
     // Duplicate names are possible in Drive; never choose a result arbitrarily.
-    if list.next_page_token.is_some() || list.files.len() > 1 {
+    if list.incomplete_search || list.next_page_token.is_some() || list.files.len() > 1 {
         return Err(failure("Drive snapshot conflict; choose a new snapshot identity"));
     }
     let file = list.files.pop();
@@ -206,6 +208,27 @@ async fn lookup(client: &reqwest::Client, auth: &HeaderValue, name: &str) -> Res
     exact_file(&body, name)
 }
 
+fn unverified_create() -> AppError {
+    failure("Drive upload result uncertain or conflicted; no automatic retry")
+}
+
+/// The list/create sequence cannot make names atomic in Drive. Recheck after creation
+/// and require that the one exact result is this request's returned object.
+fn verify_created_lookup(
+    observed: Result<Option<DriveFile>>,
+    created: &DriveFile,
+    name: &str,
+    size: usize,
+) -> Result<()> {
+    match observed {
+        Ok(Some(file))
+            if file.id == created.id
+                && file.validated_size(name).ok() == Some(size)
+                && created.validated_size(name).ok() == Some(size) => Ok(()),
+        _ => Err(unverified_create()),
+    }
+}
+
 pub(crate) async fn put_snapshot(request: DriveRequest, ciphertext: &[u8]) -> Result<()> {
     if !envelope_valid(ciphertext) {
         return Err(failure("Invalid encrypted snapshot"));
@@ -222,18 +245,20 @@ pub(crate) async fn put_snapshot(request: DriveRequest, ciphertext: &[u8]) -> Re
         client
             .post(DRIVE_UPLOAD)
             .query(&[("uploadType", "multipart"), ("fields", FIELDS)])
-            .header(AUTHORIZATION, auth)
+            .header(AUTHORIZATION, auth.clone())
             .header(CONTENT_TYPE, format!("multipart/related; boundary={boundary}"))
             .body(body),
         MAX_METADATA,
     )
-    .await?;
+    .await
+    .map_err(|_| unverified_create())?;
     let file: DriveFile = serde_json::from_slice(&response)
-        .map_err(|_| failure("Drive upload result could not be verified; check identity before retrying"))?;
-    if file.validated_size(&name)? != ciphertext.len() {
-        return Err(failure("Drive uploaded size could not be verified"));
+        .map_err(|_| unverified_create())?;
+    if file.validated_size(&name).ok() != Some(ciphertext.len()) {
+        return Err(unverified_create());
     }
-    Ok(())
+    // Detect a competing create or unobservable write; never delete either object.
+    verify_created_lookup(lookup(&client, &auth, &name).await, &file, &name, ciphertext.len())
 }
 
 pub(crate) async fn get_snapshot(request: DriveRequest) -> Result<Vec<u8>> {
@@ -354,6 +379,30 @@ mod tests {
         unsafe_id["id"] = serde_json::json!("../other");
         let wrong = serde_json::json!({"files":[unsafe_id]});
         assert!(exact_file(&serde_json::to_vec(&wrong).unwrap(), NAME).is_err());
+    }
+
+    #[test]
+    fn post_create_lookup_must_match_created_id_and_size() {
+        let created: DriveFile = serde_json::from_value(file_fixture(NAME)).unwrap();
+        let found = || serde_json::from_value(file_fixture(NAME)).unwrap();
+        assert!(verify_created_lookup(Ok(Some(found())), &created, NAME, 43).is_ok());
+        assert!(verify_created_lookup(Ok(None), &created, NAME, 43).is_err());
+        assert!(verify_created_lookup(Ok(Some(found())), &created, NAME, 1).is_err());
+        let mut wrong = file_fixture(NAME);
+        wrong["id"] = serde_json::json!("other-id");
+        let wrong_id = serde_json::from_value(wrong).unwrap();
+        assert!(verify_created_lookup(Ok(Some(wrong_id)), &created, NAME, 43).is_err());
+        let conflict = Err(failure("provider-private-error"));
+        let message = verify_created_lookup(conflict, &created, NAME, 43)
+            .unwrap_err().to_string();
+        assert!(message.contains("no automatic retry"));
+        assert!(!message.contains("provider-private-error"));
+    }
+
+    #[test]
+    fn incomplete_listing_is_not_an_absence_proof() {
+        let partial = serde_json::json!({"files":[], "incompleteSearch":true});
+        assert!(exact_file(&serde_json::to_vec(&partial).unwrap(), NAME).is_err());
     }
 
     #[test]

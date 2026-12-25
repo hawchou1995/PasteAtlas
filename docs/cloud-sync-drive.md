@@ -21,10 +21,18 @@ access the same hidden app data. No token or refresh token is persisted.
   ambiguous or paginated results, objects outside the space, missing marker,
   invalid metadata and objects exceeding the envelope limit.
 - No update, overwrite, delete, broad listing, arbitrary provider path, retries,
-  or background network activity. Drive permits duplicate names: an uncertain
-  upload must be checked manually and a concurrent duplicate is a conflict,
-  not automatically resolved. Syntax/metadata checks are not decryption;
-  authentication and import review are enforced by the shared snapshot core.
+  or background network activity. Drive permits duplicate names; the preflight
+  absence check and create operation are not atomic across devices. After
+  creating, the adapter repeats the exact lookup and requires one complete,
+  unambiguous result with the newly returned file ID and expected size.
+  Incomplete searches, duplicate/paginated results, missing objects and
+  mismatched IDs are conflicts/uncertain outcomes; do not retry automatically,
+  and never delete either remote object. A competing create may occur after
+  this check, so future imports still reject ambiguous results. The lookup's
+  `'appDataFolder' in parents` syntax is explicitly documented in the Drive
+  search guide linked below; live authorization and provider behavior remain
+  unverified. Syntax/metadata checks are not decryption; authentication and
+  import review are enforced by the shared snapshot core.
 - The only Google endpoints are `www.googleapis.com` official Drive v3 file
   and upload resources, used by the shared HTTPS/no-proxy/no-redirect client.
   The Authorization header is marked sensitive, and failures do not include
