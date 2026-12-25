@@ -48,6 +48,7 @@
     "loadStorageUsage": "读取存储占用",
     "loadUpdateStatus": "读取更新状态",
     "maintainHtmlHistory": "修复历史 HTML 分类",
+    "mcpCollaboration": "本地 MCP 协同",
     "moveToGroup": "移动到分组",
     "openDirectory": "打开目录",
     "openLink": "打开链接",

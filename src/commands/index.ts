@@ -553,6 +553,58 @@ export const exportThemeCss = (css: string) => {
 };
 
 /** Preview draft category rules locally against an explicitly entered synthetic sample. */
+export type McpProposalAction =
+  | { kind: "createGroup"; name: string }
+  | { kind: "renameGroup"; groupId: string; name: string }
+  | { kind: "categoryRule"; groupId: string; name: string; pattern: string }
+  | { kind: "theme"; name: string; css: string }
+  | {
+      kind: "plugin";
+      name: string;
+      version: string;
+      pluginKind: string;
+      description: string;
+    };
+
+export interface McpProposal {
+  format: string;
+  id: string;
+  grantId: string;
+  createdAt: number;
+  action: McpProposalAction;
+}
+
+export interface McpShareSetup {
+  expiresAt: number;
+  command: string;
+  args: string[];
+}
+
+export const mcpPublishShare = (groupIds: string[]) =>
+  call<McpShareSetup>(
+    TAURI_COMMAND.MCP_PUBLISH_SHARE,
+    "commands:labels.mcpCollaboration",
+    { groupIds },
+  );
+
+export const mcpReadProposal = () =>
+  call<McpProposal | null>(
+    TAURI_COMMAND.MCP_READ_PROPOSAL,
+    "commands:labels.mcpCollaboration",
+  );
+
+export const mcpFinishProposal = (expected: McpProposal) =>
+  call<void>(
+    TAURI_COMMAND.MCP_FINISH_PROPOSAL,
+    "commands:labels.mcpCollaboration",
+    { expected },
+  );
+
+export const mcpRevokeShare = () =>
+  call<void>(
+    TAURI_COMMAND.MCP_REVOKE_SHARE,
+    "commands:labels.mcpCollaboration",
+  );
 export const previewCategoryRules = (rules: CategoryRule[], sample: string) => {
   return call<number | null>(
     TAURI_COMMAND.PREVIEW_CATEGORY_RULES,

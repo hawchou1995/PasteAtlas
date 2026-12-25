@@ -52,7 +52,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm tsc
       - run: pnpm test:theme
-      - run: node --test integrations/mcp/handoff.test.mjs
+      - run: node --test integrations/mcp/handoff.test.mjs integrations/mcp/collaboration.test.mjs
       - run: pnpm build
       - run: pnpm test:routes
       - run: rustup toolchain install 1.96.0 --profile minimal

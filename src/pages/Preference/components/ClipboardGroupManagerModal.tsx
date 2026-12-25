@@ -20,6 +20,7 @@ import type {
   ClipboardGroupRecord,
 } from "@/types/clipboard";
 import { getModalApi } from "@/utils/feedback";
+import McpCollaborationModal from "./McpCollaborationModal";
 import SortableTreeModal from "./settingControls/SortableTreeModal";
 
 type GroupModalMode = "create" | "edit";
@@ -56,6 +57,7 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
   const [checkedKeys, setCheckedKeys] = useState<Key[]>([]);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [groupModalMode, setGroupModalMode] =
     useState<GroupModalMode>("create");
   const [treeResetKey, setTreeResetKey] = useState(0);
@@ -67,6 +69,7 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
   useEffect(() => {
     if (!open) {
       setRulesModalOpen(false);
+      setMcpModalOpen(false);
       return;
     }
 
@@ -202,6 +205,9 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
       <Button onClick={() => setRulesModalOpen(true)}>
         {t("clipboard:categoryRules.title")}
       </Button>
+      <Button onClick={() => setMcpModalOpen(true)}>
+        {t("clipboard:mcp.title")}
+      </Button>
     </div>
   );
   const treeData = buildTreeData(
@@ -236,6 +242,16 @@ const ClipboardGroupManagerModal: FC<ClipboardGroupManagerModalProps> = (
         />
       )}
 
+      {open && mcpModalOpen && (
+        <McpCollaborationModal
+          groups={groups}
+          onChanged={() => {
+            onSaved?.();
+            setMcpModalOpen(false);
+          }}
+          onClose={() => setMcpModalOpen(false)}
+        />
+      )}
       <ClipboardGroupModal
         group={editingGroup}
         mode={groupModalMode}

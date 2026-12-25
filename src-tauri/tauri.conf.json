@@ -70,10 +70,12 @@
     ],
     "license": "Apache-2.0",
     "licenseFile": "../LICENSE",
-    "resources": [
-      "assets/tray.ico"
-    ],
+    "resources": {
+      "assets/tray.ico": "assets/tray.ico",
+      "../integrations/mcp/pasteatlas-collaboration.mjs": "mcp/pasteatlas-collaboration.mjs"
+    },
     "shortDescription": "Paste3000",
+
     "targets": [
       "nsis",
       "dmg",
