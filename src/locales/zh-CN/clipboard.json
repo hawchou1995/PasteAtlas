@@ -79,6 +79,14 @@
     "placeholder": "为这条记录添加备注...",
     "title": "编辑备注"
   },
+  "ocr": {
+    "copyMarkdown": "复制 Markdown",
+    "copyTsv": "复制 TSV",
+    "open": "查看 / 识别文字",
+    "running": "识别中…",
+    "title": "本地 OCR",
+    "warning": "本机识别结果。依据文字位置估计行列，无置信分数或合并单元格识别；请核对原图。TSV 会保护类似公式的单元格。"
+  },
   "quickActions": {
     "copy": "复制",
     "copyPlain": "复制为纯文本",

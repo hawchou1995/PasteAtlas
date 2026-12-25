@@ -275,6 +275,10 @@
           "description": "When off, clipboard images are not saved to history.",
           "title": "Image"
         },
+        "imageOcr": {
+          "description": "Recognize new non-sensitive images on Windows locally (12 MB / 12 MP, 3 queued jobs). No upload; disabling stops new recognition and keeps indexed history.",
+          "title": "Local image OCR"
+        },
         "maxImageMb": {
           "description": "Images larger than this are not saved to history. Set to 0 for no limit.",
           "title": "Maximum Image Capture Size"

@@ -122,6 +122,7 @@ export interface Capture {
   image: boolean;
   files: boolean;
   maxTextMb: number;
+  imageOcr: boolean;
   maxImageMb: number;
   order: CaptureKind[];
 }

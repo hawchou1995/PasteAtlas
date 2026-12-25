@@ -1,23 +1,100 @@
+import { Button, Input, Modal } from "antd";
 import type { CSSProperties, FC } from "react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useSnapshot } from "valtio";
+import { copyAiResult, recognizeClipboardImage } from "@/commands";
 import AssetImage from "@/components/AssetImage";
 import { settingsState } from "@/stores/settings";
 import type { ClipboardItem } from "@/types/clipboard";
+import { isMac } from "@/utils/is";
+import { ocrMarkdown, ocrTsv } from "./ocrExport";
 
-/**
- * 图片类卡片：按 `content`（文件名）向 Rust 取缩略图路径并 `convertFileSrc` 加载。
- * 高度按设置限制，宽高来自 DB（width/height），不存在时不展示尺寸文案。
- */
 const ImageCard: FC<ClipboardItem> = (props) => {
-  const { imageThumbnailPath } = props;
+  const { imageThumbnailPath, id, isSensitive } = props;
   const { clipboard } = useSnapshot(settingsState);
+  const { t } = useTranslation("clipboard");
+  const [result, setResult] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const style: CSSProperties = {
     maxHeight: clipboard.display.imageMaxHeight,
   };
+  const enabled = clipboard.capture.imageOcr && !isMac && !isSensitive;
 
+  const handleRecognize = async () => {
+    if (busy || !enabled) return;
+    setBusy(true);
+    try {
+      setResult(await recognizeClipboardImage(id));
+    } catch {
+      // Command wrapper reports unavailable engine / busy / limits.
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleCopy = async (markdown: boolean) => {
+    if (result === null || !enabled) return;
+    try {
+      await copyAiResult(markdown ? ocrMarkdown(result) : ocrTsv(result));
+    } catch {
+      // Native wrapper reports copy errors.
+    }
+  };
   return (
-    <AssetImage className="self-start" src={imageThumbnailPath} style={style} />
+    <>
+      <AssetImage
+        className="self-start"
+        src={imageThumbnailPath}
+        style={style}
+      />
+      {enabled ? (
+        <button
+          className="self-start border-0 bg-transparent px-1 text-ant-primary text-xs"
+          disabled={busy}
+          onClick={(event) => {
+            event.stopPropagation();
+            void handleRecognize();
+          }}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
+          type="button"
+        >
+          {busy ? t("ocr.running") : t("ocr.open")}
+        </button>
+      ) : null}
+      {enabled && result !== null ? (
+        <Modal
+          footer={null}
+          onCancel={() => setResult(null)}
+          open
+          title={t("ocr.title")}
+        >
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: prevent portal events reaching the selectable parent card. */}
+          <div
+            className="flex flex-col gap-2"
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
+            role="presentation"
+          >
+            <p className="text-ant-secondary text-xs">{t("ocr.warning")}</p>
+            <Input.TextArea
+              autoSize={{ maxRows: 12, minRows: 4 }}
+              readOnly
+              value={result}
+            />
+            <div className="flex gap-2">
+              <Button onClick={() => void handleCopy(false)}>
+                {t("ocr.copyTsv")}
+              </Button>
+              <Button onClick={() => void handleCopy(true)}>
+                {t("ocr.copyMarkdown")}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+    </>
   );
 };
-
 export default ImageCard;

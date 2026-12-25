@@ -61,6 +61,7 @@
     "playCopySound": "Play sound",
     "previewAiInput": "Preview AI input",
     "previewCategoryRules": "Test category rules",
+    "recognizeClipboardImage": "Local image OCR",
     "resetSettings": "Reset preferences",
     "resetStorageLocation": "Reset data directory",
     "restartAsAdmin": "Restart as administrator",

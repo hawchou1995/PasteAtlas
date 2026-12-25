@@ -356,6 +356,13 @@ export const previewAiInput = async (id: string) => {
   );
 };
 
+export const recognizeClipboardImage = async (id: string) => {
+  return await call<string>(
+    TAURI_COMMAND.RECOGNIZE_CLIPBOARD_IMAGE,
+    "commands:labels.recognizeClipboardImage",
+    { id },
+  );
+};
 export const runAiAction = async (
   id: string,
   expected: string,

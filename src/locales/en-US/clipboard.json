@@ -79,6 +79,14 @@
     "placeholder": "Add a note for this item...",
     "title": "Edit note"
   },
+  "ocr": {
+    "copyMarkdown": "Copy Markdown",
+    "copyTsv": "Copy TSV",
+    "open": "View / recognize text",
+    "running": "Recognizing…",
+    "title": "Local OCR",
+    "warning": "Local recognition. Rows and columns are inferred from word positions; no confidence scores or merged-cell detection. Compare with the source. TSV protects formula-like cells."
+  },
   "quickActions": {
     "copy": "Copy",
     "copyPlain": "Copy as Plain Text",

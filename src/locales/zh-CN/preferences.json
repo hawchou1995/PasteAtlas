@@ -275,6 +275,10 @@
           "description": "关闭后，剪贴板中的图片不会进入历史。",
           "title": "图片"
         },
+        "imageOcr": {
+          "description": "自动识别新收录的非敏感图片，限 Windows 本机 OCR、12 MB / 1200 万像素、最多 3 个排队任务。不联网；关闭保留已索引文字，不再识别新图片。",
+          "title": "本地图片 OCR"
+        },
         "maxImageMb": {
           "description": "图片超过此大小时不会进入历史。设为 0 表示不限制。",
           "title": "图片最大收录大小"

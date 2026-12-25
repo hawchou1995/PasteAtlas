@@ -174,7 +174,9 @@ pub struct Capture {
     pub rtf: bool,
     pub image: bool,
     pub files: bool,
-    /// 文本最大收录大小，单位 MB。`0` = 不限制。
+    /// Local OCR for new eligible images.
+    pub image_ocr: bool,
+    /// 文本最大收录大小，单位 MB。0 = 不限制。
     pub max_text_mb: u32,
     /// 图片最大收录大小，单位 MB。`0` = 不限制。
     pub max_image_mb: u32,
@@ -190,6 +192,7 @@ impl Default for Capture {
             rtf: true,
             image: true,
             files: true,
+            image_ocr: true,
             max_text_mb: 4,
             max_image_mb: 100,
             order: CaptureKind::default_order(),

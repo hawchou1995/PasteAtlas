@@ -61,6 +61,7 @@
     "playCopySound": "播放提示音",
     "previewAiInput": "预览 AI 输入",
     "previewCategoryRules": "测试正则分类",
+    "recognizeClipboardImage": "本地图片 OCR",
     "resetSettings": "重置偏好",
     "resetStorageLocation": "还原数据目录",
     "restartAsAdmin": "以管理员权限重启",

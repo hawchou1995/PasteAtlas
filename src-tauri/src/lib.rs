@@ -14,6 +14,7 @@ mod keystroke;
 mod menu;
 #[cfg(target_os = "windows")]
 mod mouse;
+mod ocr;
 mod settings;
 mod shortcut;
 mod tray;
@@ -92,6 +93,7 @@ pub fn run() {
             commands::restart_as_admin,
             commands::read_clipboard,
             commands::preview_ai_input,
+            commands::recognize_clipboard_image,
             commands::run_ai_action,
             commands::export_mcp_handoff,
             commands::copy_ai_result,

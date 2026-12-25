@@ -147,6 +147,9 @@ pub async fn persist_and_notify(
     } else {
         upsert_item(pool, &item_to_write).await?
     };
+    if !result.deduplicated && item_to_write.kind == crate::db::models::ClipboardKind::Image && !item_to_write.is_sensitive {
+        crate::ocr::enqueue(app, result.id.clone());
+    }
     sound::maybe_play_copy(app);
     if let Err(err) = app.emit(
         CLIPBOARD_UPDATED_EVENT,
