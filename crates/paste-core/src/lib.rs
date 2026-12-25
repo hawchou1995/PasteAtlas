@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod detect;
+pub mod image_text;
 pub mod secrets;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
