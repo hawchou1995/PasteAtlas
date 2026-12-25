@@ -7,6 +7,7 @@ pub mod detect;
 pub mod image_text;
 pub mod ocr_layout;
 pub mod secrets;
+pub mod settings;
 pub mod theme_css;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -39,4 +40,16 @@ pub enum ClipboardSubKind {
 pub enum Platform {
     Macos,
     Windows,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ClipboardItemSort {
+    #[serde(rename = "createdAtDesc")]
+    CreatedAt,
+    #[default]
+    #[serde(rename = "updatedAtDesc")]
+    UpdatedAt,
+    #[serde(rename = "useCountDesc")]
+    UseCount,
 }

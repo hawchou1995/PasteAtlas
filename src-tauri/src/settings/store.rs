@@ -15,10 +15,8 @@ use tauri::AppHandle;
 use crate::core::{AppError, Result};
 
 use super::category_rules::CompiledRules;
-use super::model::{
-    Language, Settings, WINDOW_OPEN_GROUP_PREFIX, WINDOW_OPEN_SELECTION_ALL,
-    WINDOW_OPEN_SELECTION_PRESERVE,
-};
+use super::model::{Language, Settings};
+use paste3000_core::settings::deep_merge;
 
 const FILENAME: &str = "settings.json";
 
@@ -264,78 +262,13 @@ fn write_atomic(path: &Path, settings: &Settings) -> Result<()> {
 
 /// 校验设置之间的跨字段约束，避免非法配置写入磁盘。
 fn validate_settings(settings: &Settings) -> Result<()> {
-    if (1..1024).contains(&settings.clipboard.capture.ocr_port) {
-        return Err(AppError::Clipboard("OCR port must be 0 or 1024–65535".into()));
-    }
-    super::validate_theme_css(&settings.appearance.custom_theme_css)?;
-    validate_window_open_group(&settings.clipboard.window.select_group_on_open)?;
-
-    let open_clipboard = normalize_shortcut_value(&settings.shortcuts.open_clipboard);
-    let open_preference = normalize_shortcut_value(&settings.shortcuts.open_preference);
-
-    if open_clipboard.is_empty() || open_preference.is_empty() {
-        return Ok(());
-    }
-
-    if open_clipboard == open_preference {
-        return Err(AppError::Other(anyhow::anyhow!(
-            "global shortcuts must be unique"
-        )));
-    }
-
-    Ok(())
-}
-
-/// 校验打开剪贴板窗口时选中分组的字符串编码，避免非法设置值落盘。
-fn validate_window_open_group(value: &str) -> Result<()> {
-    if value == WINDOW_OPEN_SELECTION_PRESERVE || value == WINDOW_OPEN_SELECTION_ALL {
-        return Ok(());
-    }
-
-    let Some(group_id) = value.strip_prefix(WINDOW_OPEN_GROUP_PREFIX) else {
-        return Err(AppError::Other(anyhow::anyhow!(
-            "open group selection is invalid"
-        )));
-    };
-
-    if group_id.trim().is_empty() {
-        return Err(AppError::Other(anyhow::anyhow!(
-            "open group selection is invalid"
-        )));
-    }
-
-    Ok(())
-}
-
-/// 归一化快捷键字面量，供跨字段校验忽略大小写和多余空白。
-fn normalize_shortcut_value(value: &str) -> String {
-    value
-        .split('+')
-        .map(str::trim)
-        .filter(|key| !key.is_empty())
-        .map(str::to_ascii_lowercase)
-        .collect::<Vec<_>>()
-        .join("+")
-}
-
-fn deep_merge(base: &mut serde_json::Value, patch: serde_json::Value) {
-    match (base, patch) {
-        (serde_json::Value::Object(base_map), serde_json::Value::Object(patch_map)) => {
-            for (k, v) in patch_map {
-                match base_map.get_mut(&k) {
-                    Some(existing) if existing.is_object() && v.is_object() => {
-                        deep_merge(existing, v);
-                    }
-                    _ => {
-                        base_map.insert(k, v);
-                    }
-                }
-            }
-        }
-        (slot, patch) => {
-            *slot = patch;
-        }
-    }
+    use paste3000_core::settings::SettingsValidationError;
+    paste3000_core::settings::validate_settings(settings).map_err(|error| match error {
+        SettingsValidationError::OcrPort => AppError::Clipboard("OCR port must be 0 or 1024–65535".into()),
+        SettingsValidationError::Theme(e) => AppError::Other(anyhow::Error::new(e)),
+        SettingsValidationError::WindowGroup => AppError::Other(anyhow::anyhow!("open group selection is invalid")),
+        SettingsValidationError::DuplicateShortcut => AppError::Other(anyhow::anyhow!("global shortcuts must be unique")),
+    })
 }
 
 #[cfg(test)]

@@ -170,17 +170,7 @@ pub struct ClipboardGroup {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum ClipboardItemSort {
-    #[serde(rename = "createdAtDesc")]
-    CreatedAt,
-    #[default]
-    #[serde(rename = "updatedAtDesc")]
-    UpdatedAt,
-    #[serde(rename = "useCountDesc")]
-    UseCount,
-}
+pub use paste3000_core::ClipboardItemSort;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
