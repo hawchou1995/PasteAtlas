@@ -309,7 +309,8 @@
           "options": {
             "native": "Windows 内置 OCR",
             "paddleX": "PaddleOCR / PaddleX",
-            "umiOcr": "Umi-OCR"
+            "umiOcr": "Umi-OCR",
+            "paddleV6": "PP-OCRv6 Small（离线）"
           },
           "title": "手动 OCR 提供商"
         },
@@ -736,12 +737,20 @@
         },
         "paddleV6": {
           "title": "PP-OCRv6 · 官方本地模型",
-          "description": "独立高精度 SIMD 引擎；模型包尚待完成构建验证。",
+          "description": "离线 Small 模型包，按需安装；手动识别后退出进程，不常驻。",
           "options": {
             "enabled": "已安装 · 启用",
             "disabled": "已安装 · 停用",
             "removed": "已卸载（可重新安装）"
-          }
+          },
+          "verified": "已验证 Small",
+          "invalid": "模型包损坏或版本不匹配",
+          "notInstalled": "未安装",
+          "refresh": "刷新",
+          "install": "安装 ZIP 模型包",
+          "remove": "卸载模型",
+          "removeConfirm": "只移除该官方模型与执行文件，保留历史识别结果，确认卸载？",
+          "unknown": "待检查"
         },
         "baidu": {
           "title": "百度智能云 OCR · 官方适配器",

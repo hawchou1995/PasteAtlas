@@ -13,7 +13,7 @@ fn invalid() -> AppError {
 
 pub(super) fn endpoint(provider: OcrProvider, port: u16) -> Result<String> {
     let (default, route) = match provider {
-        OcrProvider::Native => return Err(invalid()),
+        OcrProvider::Native | OcrProvider::PaddleV6 => return Err(invalid()),
         OcrProvider::PaddleX => (8080, "/ocr"),
         OcrProvider::UmiOcr => (1224, "/api/ocr"),
     };
@@ -76,7 +76,7 @@ fn parse(provider: OcrProvider, body: &[u8], w: u32, h: u32) -> Result<Recogniti
                 words.push(word(&value["text"], coordinates(&value["box"])?, w, h)?);
             }
         }
-        OcrProvider::Native => return Err(invalid()),
+        OcrProvider::Native | OcrProvider::PaddleV6 => return Err(invalid()),
     }
     if words.iter().map(|w| w.text.len()).sum::<usize>() > MAX_TEXT { return Err(invalid()); }
     let text = layout(&words);
@@ -104,7 +104,7 @@ pub(super) fn prepare(provider: OcrProvider, port: u16, bytes: Vec<u8>) -> Resul
         OcrProvider::PaddleX => json!({"file":encoded,"fileType":1,"useDocOrientationClassify":false,
             "useDocUnwarping":false,"visualize":false}),
         OcrProvider::UmiOcr => json!({"base64":encoded,"options":{"data.format":"dict","tbpu.parser":"multi_none"}}),
-        OcrProvider::Native => return Err(invalid()),
+        OcrProvider::Native | OcrProvider::PaddleV6 => return Err(invalid()),
     };
     let body = serde_json::to_vec(&payload).map_err(|_| invalid())?;
     Ok(PreparedRequest { provider, url, width: w, height: h, body })
@@ -143,6 +143,7 @@ mod tests {
         assert_eq!(endpoint(OcrProvider::UmiOcr, 17000).unwrap(), "http://127.0.0.1:17000/api/ocr");
         assert!(endpoint(OcrProvider::UmiOcr, 80).is_err());
         assert!(endpoint(OcrProvider::Native, 0).is_err());
+        assert!(endpoint(OcrProvider::PaddleV6, 0).is_err());
     }
     #[test]
     fn adapters_keep_geometry_and_reject_unsafe_words() {
@@ -239,7 +240,7 @@ mod tests {
             let mut expected = match provider {
                 OcrProvider::PaddleX => json!({"fileType":1,"useDocOrientationClassify":false,"useDocUnwarping":false,"visualize":false}),
                 OcrProvider::UmiOcr => json!({"options":{"data.format":"dict","tbpu.parser":"multi_none"}}),
-                OcrProvider::Native => unreachable!(),
+                OcrProvider::Native | OcrProvider::PaddleV6 => unreachable!(),
             };
             expected[field] = Value::String(STANDARD.encode(&png));
             assert_eq!(payload, expected);

@@ -6,17 +6,18 @@ export const LOCAL_ADAPTERS: readonly LocalOcrProvider[] = [
   "native",
   "paddleX",
   "umiOcr",
+  "paddleV6",
 ];
 export function localOcrEnabled(capture: OcrPluginSettings, provider: LocalOcrProvider) {
-  return (provider !== "native" || isWin) &&
-    (capture.ocrPlugins?.[provider] ?? "enabled") === "enabled";
+  return ((provider !== "native" && provider !== "paddleV6") || isWin) &&
+    pluginState(capture, provider) === "enabled";
 }
 export function localOcrProviders(capture: OcrPluginSettings) {
   return LOCAL_ADAPTERS.filter((provider) => localOcrEnabled(capture, provider));
 }
 export function pluginState(capture: OcrPluginSettings, plugin: OcrPluginId) {
   return capture.ocrPlugins?.[plugin] ??
-    (LOCAL_ADAPTERS.includes(plugin as LocalOcrProvider) ? "enabled" : "removed");
+    (plugin !== "paddleV6" && LOCAL_ADAPTERS.includes(plugin as LocalOcrProvider) ? "enabled" : "removed");
 }
 
 export const CLOUD_ADAPTERS = [

@@ -130,7 +130,8 @@
     "providers": {
       "native": "Windows OCR",
       "paddleX": "PaddleX",
-      "umiOcr": "Umi-OCR"
+      "umiOcr": "Umi-OCR",
+      "paddleV6": "PP-OCRv6 Small（离线）"
     },
     "cloudTitle": "云端 OCR",
     "cloudRecognize": "识别此图（需确认上传）",

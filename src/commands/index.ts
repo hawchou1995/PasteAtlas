@@ -356,6 +356,19 @@ export const previewAiInput = async (id: string) => {
   );
 };
 
+export type PaddlePreset = "tiny" | "small";
+export interface PaddleOcrStatus {
+  trusted: boolean;
+  installedPresets: PaddlePreset[];
+  presentPresets: PaddlePreset[];
+}
+export const getPaddleOcrStatus = async () =>
+  call<PaddleOcrStatus>(TAURI_COMMAND.GET_PADDLE_OCR_STATUS, "commands:labels.getPaddleOcrStatus");
+export const installPaddleOcrPack = async () =>
+  call<boolean>(TAURI_COMMAND.INSTALL_PADDLE_OCR_PACK, "commands:labels.installPaddleOcrPack");
+export const uninstallPaddleOcrPack = async (preset: PaddlePreset) =>
+  call<boolean>(TAURI_COMMAND.UNINSTALL_PADDLE_OCR_PACK, "commands:labels.uninstallPaddleOcrPack", { preset });
+
 export const saveOcrLayout = async (id: string, provider?: LocalOcrProvider, cloudProvider?: CloudOcrProvider) => {
   return await call<boolean>(
     TAURI_COMMAND.SAVE_OCR_LAYOUT,

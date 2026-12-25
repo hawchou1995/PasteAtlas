@@ -130,7 +130,8 @@
     "providers": {
       "native": "Windows OCR",
       "paddleX": "PaddleX",
-      "umiOcr": "Umi-OCR"
+      "umiOcr": "Umi-OCR",
+      "paddleV6": "PP-OCRv6 Small (offline)"
     },
     "cloudTitle": "Cloud OCR",
     "cloudRecognize": "Recognize this image (confirm upload)",

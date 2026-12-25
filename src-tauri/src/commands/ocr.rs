@@ -1,4 +1,4 @@
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use crate::core::{AppError, Result};
 
 // A second manual OCR command never opens a competing native confirmation/file dialog.
@@ -66,4 +66,43 @@ pub async fn recognize_cloud_ocr(app: AppHandle, window: WebviewWindow, id: Stri
     }
     let _manual = begin_manual_ocr()?;
     crate::ocr::recognize_cloud(app,id,provider,credentials).await
+}
+/// Optional official local model registration is managed by Preferences only.
+fn require_preference(window: &WebviewWindow) -> Result<()> {
+    if window.label() != crate::window::PREFERENCE_WINDOW_LABEL {
+        return Err(AppError::Clipboard("Preference window required".into()));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_paddle_ocr_status(app: AppHandle, window: WebviewWindow) -> Result<crate::ocr::paddle_plugin::PaddleStatus> {
+    require_preference(&window)?;
+    crate::ocr::paddle_plugin::status(&app).await
+}
+
+#[tauri::command]
+pub async fn install_paddle_ocr_pack(app: AppHandle, window: WebviewWindow) -> Result<bool> {
+    require_preference(&window)?;
+    if crate::ocr::paddle_plugin::install(app.clone()).await?.is_none() {
+        return Ok(false);
+    }
+    let next = app.state::<crate::settings::SettingsStore>().update(serde_json::json!({
+        "clipboard": {"capture": {"ocrPlugins": {"paddleV6": "enabled"}}}
+    }))?;
+    super::settings::emit_settings_updated(&app, &next);
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn uninstall_paddle_ocr_pack(app: AppHandle, window: WebviewWindow, preset: crate::ocr::paddle_plugin::PaddlePreset) -> Result<bool> {
+    require_preference(&window)?;
+    let removed = crate::ocr::paddle_plugin::uninstall(app.clone(), preset).await?;
+    if preset == crate::ocr::paddle_plugin::PaddlePreset::Small {
+        let next = app.state::<crate::settings::SettingsStore>().update(serde_json::json!({
+            "clipboard": {"capture": {"ocrPlugins": {"paddleV6": "removed"}}}
+        }))?;
+        super::settings::emit_settings_updated(&app, &next);
+    }
+    Ok(removed)
 }

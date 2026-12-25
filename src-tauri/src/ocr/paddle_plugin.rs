@@ -369,7 +369,10 @@ pub(crate) async fn install(app: AppHandle) -> Result<Option<PaddlePreset>> {
         let size = f.metadata().map_err(|_| invalid())?.len();
         if size == 0 || size > MAX_ZIP { return Err(invalid()); }
         preflight_zip(&mut f, size)?;
-        let archive = ZipArchive::new(f).map_err(|_| invalid())?;
+        let mut archive = ZipArchive::new(f).map_err(|_| invalid())?;
+        if inspect(&mut archive, digest)?.0 != PaddlePreset::Small {
+            return Err(fail("Only the verified Small model pack is supported in this version"));
+        }
         checked_dirs(&root, true)?;
         stage_pack(archive, &root, digest).map(Some)
     }).await.map_err(|_| invalid())?
@@ -468,13 +471,17 @@ impl Drop for KillChild {
 /// Call from spawn_blocking after the host has reviewed the exact selected image.
 /// Bounded one-shot subprocess, with no shell, URL, customer-controlled path or inherited stdin.
 pub(super) fn recognize(app: &AppHandle, preset: PaddlePreset, png: Vec<u8>) -> Result<Recognition> {
+    recognize_at(&plugin_root(app)?, preset, png)
+}
+
+fn recognize_at(plugin_dir: &Path, preset: PaddlePreset, png: Vec<u8>) -> Result<Recognition> {
     let digest = require_digest()?;
     let _guard = lock()?;
     if png.len() > MAX_BYTES || !png.starts_with(b"\x89PNG\r\n\x1a\n") { return Err(invalid()); }
     let (w, h) = image::ImageReader::with_format(Cursor::new(&png), image::ImageFormat::Png)
         .into_dimensions().map_err(|_| invalid())?;
     if w == 0 || h == 0 || w > 4096 || h > 4096 || u64::from(w) * u64::from(h) > MAX_PIXELS { return Err(invalid()); }
-    let root = plugin_root(app)?.join(preset.name());
+    let root = plugin_dir.join(preset.name());
     let _asset_locks = verify_installed(&root, preset, digest)?;
     let mut command = Command::new(root.join(WORKER));
     command.arg(preset.name()).current_dir(&root).env_clear()
@@ -530,6 +537,36 @@ mod tests {
             z.write_all(b"fixture").unwrap();
         }
         ZipArchive::new(z.finish().unwrap()).unwrap()
+    }
+
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    #[test]
+    #[ignore = "requires verified pack artifact and disposable Windows guest"]
+    fn verified_small_pack_guest_install_recognize_uninstall() {
+        assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+        assert_eq!(std::env::var("RUNNER_ENVIRONMENT").as_deref(), Ok("github-hosted"));
+        assert_eq!(std::env::var("RUNNER_OS").as_deref(), Ok("Windows"));
+        let pack = std::env::var_os("PASTE3000_TEST_PADDLE_PACK").expect("verified CI pack");
+        let fixture = std::env::var_os("PASTE3000_TEST_PADDLE_FIXTURE").expect("generated fixture");
+        let mut file = open_read_locked(Path::new(&pack)).unwrap();
+        let size = file.metadata().unwrap().len();
+        preflight_zip(&mut file, size).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let plugin = tmp.path().join("plugin");
+        fs::create_dir(&plugin).unwrap();
+        let digest = require_digest().unwrap();
+        assert_eq!(stage_pack(ZipArchive::new(file).unwrap(), &plugin, digest).unwrap(), PaddlePreset::Small);
+        assert_eq!(inspect_status(&plugin).unwrap().installed_presets, vec![PaddlePreset::Small]);
+        let png = fs::read(fixture).unwrap();
+        for _ in 0..2 {
+            let result = recognize_at(&plugin, PaddlePreset::Small, png.clone()).unwrap();
+            let text = result.text.split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase();
+            assert!(text.contains("SAMPLE 42") && text.contains("NAME BOX"), "{text}");
+        }
+        assert!(recognize_at(&plugin, PaddlePreset::Small, vec![1, 2, 3]).is_err());
+        assert!(uninstall_owned(&plugin, PaddlePreset::Small).unwrap());
+        assert!(inspect_status(&plugin).unwrap().present_presets.is_empty());
+        assert!(recognize_at(&plugin, PaddlePreset::Small, png).is_err());
     }
 
     #[test]

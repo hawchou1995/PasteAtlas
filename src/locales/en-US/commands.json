@@ -84,7 +84,10 @@
     "skipUpdateVersion": "Skip update version",
     "suspendGlobalShortcuts": "Suspend global shortcuts",
     "toggleFavorite": "Favorite",
-    "unpinItem": "Unpin item"
+    "unpinItem": "Unpin item",
+    "getPaddleOcrStatus": "Inspect local model pack",
+    "installPaddleOcrPack": "Install local model pack",
+    "uninstallPaddleOcrPack": "Uninstall local model pack"
   },
   "messages": {
     "backupExported": "Exported {{count}} history items, backup size {{size}}",

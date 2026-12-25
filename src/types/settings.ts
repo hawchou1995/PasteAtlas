@@ -124,10 +124,9 @@ export type CloudOcrCredentials =
   | { type: "tencentSecret"; secretId: string; secretKey: string; sessionToken?: string }
   | { type: "alibabaSecret"; accessKeyId: string; accessKeySecret: string; securityToken?: string };
 
-export type LocalOcrProvider = "native" | "paddleX" | "umiOcr";
+export type LocalOcrProvider = "native" | "paddleX" | "umiOcr" | "paddleV6";
 export type OcrPluginId =
   | LocalOcrProvider
-  | "paddleV6"
   | "baidu"
   | "tencent"
   | "alibaba"

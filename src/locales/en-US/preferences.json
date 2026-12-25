@@ -309,7 +309,8 @@
           "options": {
             "native": "Built-in Windows OCR",
             "paddleX": "PaddleOCR / PaddleX",
-            "umiOcr": "Umi-OCR"
+            "umiOcr": "Umi-OCR",
+            "paddleV6": "PP-OCRv6 Small (offline)"
           },
           "title": "Manual OCR provider"
         },
@@ -736,12 +737,20 @@
         },
         "paddleV6": {
           "title": "PP-OCRv6 · Official local model",
-          "description": "Separate SIMD OCR engine; model pack is pending build verification.",
+          "description": "Optional offline Small model pack; process exits after manual recognition.",
           "options": {
             "enabled": "Installed · Enabled",
             "disabled": "Installed · Disabled",
             "removed": "Uninstalled (reinstallable)"
-          }
+          },
+          "verified": "Verified Small",
+          "invalid": "Invalid or outdated pack",
+          "notInstalled": "Not installed",
+          "refresh": "Refresh",
+          "install": "Install ZIP pack",
+          "remove": "Uninstall pack",
+          "removeConfirm": "Remove only this model pack and executable? Saved OCR results remain.",
+          "unknown": "Not checked"
         },
         "baidu": {
           "title": "Baidu Cloud OCR · Official adapter",

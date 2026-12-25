@@ -215,6 +215,13 @@ pub enum OcrProvider {
     Native,
     PaddleX,
     UmiOcr,
+    PaddleV6,
+}
+
+impl OcrProvider {
+    pub(crate) fn loopback(self) -> bool {
+        matches!(self, Self::PaddleX | Self::UmiOcr)
+    }
 }
 
 /// Official built-in adapter registration; removed adapters cannot be invoked.
@@ -255,6 +262,7 @@ impl OcrPlugins {
             OcrProvider::Native => self.native,
             OcrProvider::PaddleX => self.paddle_x,
             OcrProvider::UmiOcr => self.umi_ocr,
+            OcrProvider::PaddleV6 => self.paddle_v6,
         };
         state == OcrPluginState::Enabled
     }
@@ -738,6 +746,8 @@ mod ocr_plugin_tests {
         let capture: Capture = serde_json::from_str("{}").unwrap();
         assert!(capture.ocr_plugins.enabled(OcrProvider::Native));
         assert!(capture.ocr_plugins.enabled(OcrProvider::PaddleX));
+        assert!(!capture.ocr_plugins.enabled(OcrProvider::PaddleV6));
+        assert!(!OcrProvider::PaddleV6.loopback());
         assert_eq!(capture.ocr_plugins.baidu, OcrPluginState::Removed);
         let capture: Capture = serde_json::from_str(r#"{"ocrPlugins":{"native":"removed","paddleX":"disabled"}}"#).unwrap();
         assert!(!capture.ocr_plugins.enabled(OcrProvider::Native));

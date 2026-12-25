@@ -3,7 +3,7 @@ mod providers;
 mod file_image;
 mod cloud;
 mod cloud_runtime;
-mod paddle_plugin;
+pub(crate) mod paddle_plugin;
 pub(crate) use cloud::{CloudProvider,CloudCredentials};
 pub(crate) use cloud_runtime::{recognize as recognize_cloud,layout as cloud_layout};
 
@@ -206,6 +206,9 @@ pub fn enqueue(app: &AppHandle, id: String) {
 pub async fn recognize(app: AppHandle, id: String, regenerate: bool, requested: Option<OcrProvider>) -> Result<String> {
     let reservation = Reservation::new()?;
     if let Some(item) = file_image::candidate(&app, &id).await? {
+        if requested.is_some_and(|provider| provider != OcrProvider::Native) {
+            return Err(AppError::Clipboard("File-image OCR supports the native provider only".into()));
+        }
         let _reservation = reservation;
         return Ok(file_image::run(app, item).await?.0.text);
     }
@@ -216,6 +219,9 @@ pub async fn recognize(app: AppHandle, id: String, regenerate: bool, requested: 
 pub(crate) async fn recognize_layout(app: AppHandle, id: String, requested: Option<OcrProvider>) -> Result<LayoutExport> {
     let reservation = Reservation::new()?;
     if let Some(item) = file_image::candidate(&app, &id).await? {
+        if requested.is_some_and(|provider| provider != OcrProvider::Native) {
+            return Err(AppError::Clipboard("File-image OCR supports the native provider only".into()));
+        }
         let _reservation = reservation;
         let content_hash = item.content_hash.clone();
         let (document, digest) = file_image::run(app, item).await?;
@@ -291,7 +297,7 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
     }
     let hash = item.content.strip_suffix(".png").filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
         .ok_or_else(|| AppError::Clipboard("Invalid image identity".into()))?.to_owned();
-    if provider != OcrProvider::Native {
+    if provider.loopback() {
         use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
         let endpoint = providers::endpoint(provider, port)?;
         let message = if language == crate::settings::Language::ZhCN {
@@ -314,7 +320,7 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
             let selected = active_provider(requested.unwrap_or(current.ocr_provider), manual);
             let selected_port = if manual && requested.is_some_and(|p| p != current.ocr_provider) { 0 } else { current.ocr_port };
             Ok(current.image && current.image_ocr && current.ocr_plugins.enabled(provider)
-                && selected == provider && (provider == OcrProvider::Native || selected_port == port))
+                && selected == provider && (!provider.loopback() || selected_port == port))
         }).unwrap_or(false)
     };
     if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
@@ -322,6 +328,13 @@ async fn run(app: AppHandle, id: String, _reservation: Reservation, with_layout:
     let document = if provider == OcrProvider::Native {
         // Preserve the native path's one blocking worker, with no HTTP client or extra preflight.
         tauri::async_runtime::spawn_blocking(move || engine(&verified_bytes(&path, &hash)?))
+            .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??
+    } else if provider == OcrProvider::PaddleV6 {
+        validate_layout_source(&app, &id, &item.content_hash).await?;
+        if !still_selected() { return Err(AppError::Clipboard("OCR provider changed; retry.".into())); }
+        let worker_app = app.clone();
+        tauri::async_runtime::spawn_blocking(move ||
+            paddle_plugin::recognize(&worker_app, paddle_plugin::PaddlePreset::Small, verified_bytes(&path, &hash)?))
             .await.map_err(|_| AppError::Clipboard("OCR worker stopped".into()))??
     } else {
         validate_layout_source(&app, &id, &item.content_hash).await?;
@@ -449,7 +462,7 @@ mod tests {
     fn word(text: &str, x: f32, y: f32) -> Word { Word {text:text.into(),x,y,width:20.0,height:12.0} }
     #[test]
     fn optional_provider_never_routes_background_ocr() {
-        for provider in [OcrProvider::Native, OcrProvider::PaddleX, OcrProvider::UmiOcr] {
+        for provider in [OcrProvider::Native, OcrProvider::PaddleX, OcrProvider::UmiOcr, OcrProvider::PaddleV6] {
             assert_eq!(active_provider(provider, false), OcrProvider::Native);
             assert_eq!(active_provider(provider, true), provider);
         }

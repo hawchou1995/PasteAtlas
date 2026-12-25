@@ -84,7 +84,10 @@
     "skipUpdateVersion": "跳过更新版本",
     "suspendGlobalShortcuts": "暂停全局快捷键",
     "toggleFavorite": "收藏",
-    "unpinItem": "取消置顶"
+    "unpinItem": "取消置顶",
+    "getPaddleOcrStatus": "检查本地模型包",
+    "installPaddleOcrPack": "安装本地模型包",
+    "uninstallPaddleOcrPack": "卸载本地模型包"
   },
   "messages": {
     "backupExported": "已导出 {{count}} 条历史记录，备份大小 {{size}}",

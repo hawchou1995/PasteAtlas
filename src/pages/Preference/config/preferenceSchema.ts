@@ -98,6 +98,7 @@ export const preferenceTabs: PreferenceTab[] = [
                 { value: "native" },
                 { value: "paddleX" },
                 { value: "umiOcr" },
+                { value: "paddleV6" },
               ],
               type: "select",
             },
@@ -121,7 +122,7 @@ export const preferenceTabs: PreferenceTab[] = [
             disabledWhen: (settings) =>
               !settings.clipboard.capture.image ||
               !settings.clipboard.capture.imageOcr ||
-              settings.clipboard.capture.ocrProvider === "native",
+              (settings.clipboard.capture.ocrProvider === "native" || settings.clipboard.capture.ocrProvider === "paddleV6"),
             id: "capture.ocrPort",
             keywords: ["ocr", "provider", "local", "loopback", "port"],
             path: ["clipboard", "capture", "ocrPort"],
@@ -834,7 +835,7 @@ export const preferenceTabs: PreferenceTab[] = [
           officialOcrPlugin("native", isWin),
           officialOcrPlugin("paddleX"),
           officialOcrPlugin("umiOcr"),
-          officialOcrPlugin("paddleV6", false),
+          officialOcrPlugin("paddleV6", isWin),
         ],
       },
       {

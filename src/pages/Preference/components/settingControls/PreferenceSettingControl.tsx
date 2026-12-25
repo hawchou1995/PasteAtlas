@@ -20,6 +20,7 @@ import ClipboardGroupSelectControl from "./ClipboardGroupSelectControl";
 import CustomThemeControl from "./CustomThemeControl";
 import NumberControl from "./NumberControl";
 import PermissionControl from "./PermissionControl";
+import PaddlePackControl from "./PaddlePackControl";
 import RetentionControl, { resolveRetentionValue } from "./RetentionControl";
 import { SegmentedSelectControl, SelectControl } from "./SelectControls";
 import ShortcutRecorderControl from "./ShortcutRecorderControl";
@@ -73,6 +74,10 @@ const PreferenceSettingControl: FC<PreferenceSettingControlProps> = (props) => {
     );
   }
 
+  if (setting.id === "ocrPlugins.paddleV6") {
+    return <PaddlePackControl disabled={disabled} state={settings.clipboard.capture.ocrPlugins?.paddleV6 ?? "removed"}
+      onToggle={(enabled) => onChange(setting, enabled ? "enabled" : "disabled")} />;
+  }
   switch (setting.control.type) {
     case "sponsorQr":
       return <SponsorQrControl setting={setting} />;
