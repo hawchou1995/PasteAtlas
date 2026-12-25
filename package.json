@@ -1,7 +1,7 @@
 {
   "name": "pasteatlas",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Local-first open-source clipboard workbench for Windows and macOS.",
   "author": "HawChow; derived from EcoPaste by ayangweb",
   "license": "Apache-2.0",
@@ -33,6 +33,7 @@
     "prepare": "simple-git-hooks",
     "preinstall": "npx only-allow pnpm",
     "test:theme": "tsx scripts/check-theme.ts",
+    "test:brand": "node --test scripts/test-brand.mjs",
     "test:routes": "node scripts/check-route-bundles.mjs dist"
   },
   "dependencies": {

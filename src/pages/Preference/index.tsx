@@ -1,4 +1,4 @@
-import { getName, getVersion } from "@tauri-apps/api/app";
+import { getVersion } from "@tauri-apps/api/app";
 import { useMount } from "ahooks";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { ChangeEvent, FC } from "react";
@@ -31,6 +31,7 @@ import PreferenceHeader from "./components/PreferenceHeader";
 import PreferenceSection from "./components/PreferenceSection";
 import PreferenceSidebar from "./components/PreferenceSidebar";
 import { preferenceTabs } from "./config/preferenceSchema";
+import { APP_NAME_PLACEHOLDER } from "./constants";
 import {
   commitSettingChange,
   settingValuesEqual,
@@ -250,13 +251,13 @@ const Preference: FC = () => {
   };
 
   /**
-   * 从 Tauri 应用元信息读取展示名称和版本，避免前端手写包信息。
+   * 从 Tauri 读取版本；展示品牌与旧安装身份分离。
    */
   const initializeAppMetadata = async () => {
     try {
-      const [name, version] = await Promise.all([getName(), getVersion()]);
+      const version = await getVersion();
 
-      setAppMetadata({ name, version });
+      setAppMetadata({ name: APP_NAME_PLACEHOLDER, version });
     } catch (error) {
       log.warn("load app metadata failed", error);
     }

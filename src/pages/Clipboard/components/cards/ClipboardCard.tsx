@@ -94,7 +94,7 @@ const ClipboardCard: FC<ClipboardCardProps> = (props) => {
     />
   ) : (
     <img
-      alt="PasteAtlas"
+      alt="Paste3000"
       className="pointer-events-none size-4"
       src={isMac ? "/logo-mac.png" : "/logo.png"}
     />

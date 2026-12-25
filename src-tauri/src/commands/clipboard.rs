@@ -784,7 +784,7 @@ fn compute_available_actions(item: &ClipboardItem) -> Vec<ClipboardAction> {
 fn default_saved_image_file_name(item: &ClipboardItem) -> String {
     let local = item.created_at.with_timezone(&Local);
 
-    format!("PasteAtlas-image-{}.png", local.format("%Y%m%d-%H%M%S"))
+    format!("Paste3000-image-{}.png", local.format("%Y%m%d-%H%M%S"))
 }
 
 /// 保存文件对话框会短暂转移焦点；期间暂停剪贴板窗口失焦/外部点击自动隐藏。

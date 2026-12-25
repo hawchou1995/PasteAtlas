@@ -89,7 +89,7 @@ const AiActionsModal: FC<AiActionsModalProps> = (props) => {
       await setClipboardWindowAutoHideSuspended(true);
       const path = await save({
         defaultPath: "pasteatlas.pasteatlas-mcp.json",
-        filters: [{ extensions: ["json"], name: "PasteAtlas MCP JSON" }],
+        filters: [{ extensions: ["json"], name: "Paste3000 MCP JSON" }],
         title: t("export"),
       });
       if (!path) return;
