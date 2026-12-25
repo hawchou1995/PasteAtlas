@@ -114,6 +114,23 @@
     "title": "编辑备注"
   },
   "ocr": {
+    "imageSelection": "原图选字",
+    "imageSelectionHint": "仅本地 · {{precision}}定位，逐字位置为估算。标注不会修改原图。",
+    "imageSelectionFailed": "无法打开原图选字，图片、本地引擎或会话可能已失效。请重新识别。",
+    "geometry": {
+      "line": "行级",
+      "word": "词级"
+    },
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "selectAll": "全选",
+    "highlight": "荧光笔",
+    "underline": "直线",
+    "wave": "波浪线",
+    "undoMark": "撤销标注",
+    "clearMarks": "清除标注",
+    "selectedCount": "已选 {{count}} 个字符",
+    "dragSelect": "拖动选取识别文字，或点击全选。",
     "copyMarkdown": "复制 Markdown",
     "fileOpen": "本地识别文字（文件）",
     "fileWarning": "文件型图片只在 Windows 本地识别，识别当前磁盘文件；结果不会自动写入历史或发送给服务商。文件须存在且为 PNG/JPEG/BMP/TIFF。",

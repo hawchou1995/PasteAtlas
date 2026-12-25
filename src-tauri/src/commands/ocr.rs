@@ -29,6 +29,28 @@ pub async fn recognize_image_selection(app: AppHandle, window: WebviewWindow, id
     crate::ocr::recognize_image_selection(app, id, content_hash, provider).await
 }
 
+#[tauri::command]
+pub async fn select_image_text(app: AppHandle, window: WebviewWindow, session_id: String, start: paste3000_core::image_text::TextAnchor, end: paste3000_core::image_text::TextAnchor, copy: bool, guard: tauri::State<'_, std::sync::Arc<crate::clipboard::WritebackGuard>>) -> Result<paste3000_core::image_text::TextSelection> {
+    if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL || !window.is_visible().unwrap_or(false) {
+        return Err(AppError::Clipboard("Visible clipboard window required".into()));
+    }
+    let selection = crate::ocr::select_image_text(&app, &session_id, start, end).await?;
+    if copy {
+        if !window.is_visible().unwrap_or(false) { return Err(AppError::Clipboard("Visible clipboard window required".into())); }
+        super::ai::copy_ai_result(window, guard, selection.text.clone())?;
+    }
+    Ok(selection)
+}
+
+#[tauri::command]
+pub fn close_image_selection(window: WebviewWindow, session_id: String) -> Result<()> {
+    if window.label() != crate::window::CLIPBOARD_WINDOW_LABEL {
+        return Err(AppError::Clipboard("Clipboard window required".into()));
+    }
+    crate::ocr::close_image_selection(&session_id);
+    Ok(())
+}
+
 /// Save the selected image's local OCR text geometry to a self-contained HTML file.
 /// The destination must be chosen through the native dialog; never accept a caller path.
 #[tauri::command]

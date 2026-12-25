@@ -383,6 +383,19 @@ export const recognizeClipboardImage = async (id: string, regenerate = false, pr
     { id, regenerate, provider },
   );
 };
+export interface ImageTextRect { x: number; y: number; width: number; height: number }
+export interface ImageTextSpan extends ImageTextRect { text: string; separator: string; graphemeCount: number }
+export interface ImageTextPayload { sessionId: string; id: string; contentHash: string; imagePath: string; width: number; height: number; precision: "line" | "word"; spans: ImageTextSpan[] }
+export interface ImageTextAnchor { span: number; boundary: number }
+export interface ImageTextSelection { text: string; rects: ImageTextRect[] }
+// Keep ephemeral OCR text out of command logging. The dialog handles actionable errors.
+export const recognizeImageSelection = (id: string, contentHash: string, provider: LocalOcrProvider) =>
+  invoke<ImageTextPayload>(TAURI_COMMAND.RECOGNIZE_IMAGE_SELECTION, { id, contentHash, provider });
+export const selectImageText = (sessionId: string, start: ImageTextAnchor, end: ImageTextAnchor, copy = false) =>
+  invoke<ImageTextSelection>(TAURI_COMMAND.SELECT_IMAGE_TEXT, { sessionId, start, end, copy });
+export const closeImageSelection = (sessionId: string) =>
+  invoke<void>(TAURI_COMMAND.CLOSE_IMAGE_SELECTION, { sessionId });
+
 export const recognizeCloudOcr = async (id: string, provider: CloudOcrProvider, credentials: CloudOcrCredentials) => {
   // Credential-bearing IPC is not sent through the generic logging wrapper.
   try {

@@ -244,11 +244,14 @@ pub struct ImageSelectionSpan {
     width: f64,
     height: f64,
     separator: &'static str,
+    grapheme_count: usize,
 }
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageSelectionPayload {
+    session_id: String,
+    image_path: String,
     id: String,
     content_hash: String,
     width: u32,
@@ -275,11 +278,58 @@ fn image_selection_spans(document: &Recognition) -> Result<Vec<ImageSelectionSpa
             if joined.len().saturating_add(text.len()).saturating_add(separator.len()) > MAX_TEXT { return Err(invalid()); }
             joined.push_str(separator);
             joined.push_str(&text);
-            spans.push(ImageSelectionSpan { text, x: rect.x(), y: rect.y(), width: rect.width(), height: rect.height(), separator });
+            spans.push(ImageSelectionSpan { text, x: rect.x(), y: rect.y(), width: rect.width(), height: rect.height(), separator, grapheme_count: 0 });
         }
     }
     if !safe_text(&joined) { return Err(invalid()); }
     Ok(spans)
+}
+
+type SelectionModel = paste3000_core::image_text::ImageTextDocument;
+struct SelectionSession {
+    session_id: String,
+    id: String,
+    content_hash: String,
+    provider: OcrProvider,
+    model: SelectionModel,
+    created: std::time::Instant,
+}
+static IMAGE_SELECTION: std::sync::Mutex<Option<SelectionSession>> = std::sync::Mutex::new(None);
+fn selection_unavailable() -> AppError { AppError::Clipboard("Image text selection expired or unavailable".into()) }
+fn selection_model(spans: &[ImageSelectionSpan], width: u32, height: u32, provider: OcrProvider) -> Result<SelectionModel> {
+    use paste3000_core::image_text::{GeometryPrecision, PixelRect, SpanSeparator, TextSpan};
+    let precision = if provider == OcrProvider::PaddleV6 { GeometryPrecision::Line } else { GeometryPrecision::Word };
+    let entries = spans.iter().map(|span| {
+        let separator = match span.separator { " " => SpanSeparator::Space, "\t" => SpanSeparator::Tab, "\n" => SpanSeparator::Newline, _ => SpanSeparator::None };
+        let rect = PixelRect::new(span.x, span.y, span.width, span.height, width.into(), height.into()).ok_or_else(selection_unavailable)?;
+        let span = TextSpan::new(&span.text, rect, precision, None).ok_or_else(selection_unavailable)?;
+        Ok((separator, span))
+    }).collect::<Result<Vec<_>>>()?;
+    SelectionModel::new(entries).ok_or_else(selection_unavailable)
+}
+
+pub(crate) fn close_image_selection(session_id: &str) {
+    if let Ok(mut current) = IMAGE_SELECTION.lock() {
+        if current.as_ref().is_some_and(|s| s.session_id == session_id) { *current = None; }
+    }
+}
+
+pub(crate) async fn select_image_text(app: &AppHandle, session_id: &str, start: paste3000_core::image_text::TextAnchor, end: paste3000_core::image_text::TextAnchor) -> Result<paste3000_core::image_text::TextSelection> {
+    let (id, hash, provider, selection) = {
+        let mut current = IMAGE_SELECTION.lock().map_err(|_| selection_unavailable())?;
+        if current.as_ref().is_some_and(|s| s.created.elapsed() > Duration::from_secs(300)) { *current = None; }
+        let s = current.as_ref().filter(|s| s.session_id == session_id).ok_or_else(selection_unavailable)?;
+        (s.id.clone(), s.content_hash.clone(), s.provider, s.model.select(start, end).ok_or_else(selection_unavailable)?)
+    };
+    validate_layout_source(app, &id, &hash).await?;
+    if !app.state::<SettingsStore>().with_current(|s| Ok(s.clipboard.capture.ocr_plugins.enabled(provider)))? {
+        close_image_selection(session_id);
+        return Err(selection_unavailable());
+    }
+    if !IMAGE_SELECTION.lock().map_err(|_| selection_unavailable())?.as_ref().is_some_and(|s| s.session_id == session_id) {
+        return Err(selection_unavailable());
+    }
+    Ok(selection)
 }
 
 /// Explicit, source-bound geometry. This IPC permits only verified in-process /
@@ -289,13 +339,29 @@ pub(crate) async fn recognize_image_selection(app: AppHandle, id: String, conten
         return Err(AppError::Clipboard("Image selection requires an installed local OCR engine".into()));
     }
     validate_layout_source(&app, &id, &content_hash).await?;
+    *IMAGE_SELECTION.lock().map_err(|_| selection_unavailable())? = None;
     let reservation = Reservation::new()?;
     let (document, actual_hash) = run(app.clone(), id.clone(), reservation, true, true, false, Some(provider)).await?;
     if actual_hash != content_hash { return Err(AppError::Clipboard("OCR image changed".into())); }
     validate_layout_source(&app, &id, &content_hash).await?;
-    let spans = image_selection_spans(&document)?;
+    let mut spans = image_selection_spans(&document)?;
     let precision = if provider == OcrProvider::PaddleV6 { "line" } else { "word" };
-    Ok(ImageSelectionPayload { id, content_hash, width: document.width, height: document.height, precision, spans })
+    let pool = app.state::<DatabaseState>().pool().await;
+    let item = find_item_by_id(&pool, &id).await?
+        .filter(|item| item.kind == ClipboardKind::Image && !item.is_sensitive && item.content_hash == content_hash)
+        .ok_or_else(|| AppError::Clipboard("OCR image no longer eligible".into()))?;
+    if item.width != Some(i64::from(document.width)) || item.height != Some(i64::from(document.height)) {
+        return Err(AppError::Clipboard("OCR source dimensions changed".into()));
+    }
+    let image_path = app.state::<ImageStore>().origin_path(&item.content).to_string_lossy().into_owned();
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let model = selection_model(&spans, document.width, document.height, provider)?;
+    for (index, span) in spans.iter_mut().enumerate() {
+        span.grapheme_count = model.span_grapheme_count(index).ok_or_else(selection_unavailable)?;
+    }
+    let session = SelectionSession { session_id: session_id.clone(), id: id.clone(), content_hash: content_hash.clone(), provider, model, created: std::time::Instant::now() };
+    *IMAGE_SELECTION.lock().map_err(|_| selection_unavailable())? = Some(session);
+    Ok(ImageSelectionPayload { session_id, image_path, id, content_hash, width: document.width, height: document.height, precision, spans })
 }
 
 /// Re-check the exact selected source after the native save dialog.

@@ -101,6 +101,8 @@ pub fn run() {
             commands::save_ocr_layout,
             commands::recognize_clipboard_image,
             commands::recognize_image_selection,
+            commands::select_image_text,
+            commands::close_image_selection,
             commands::recognize_cloud_ocr,
             commands::get_paddle_ocr_status,
             commands::install_paddle_ocr_pack,

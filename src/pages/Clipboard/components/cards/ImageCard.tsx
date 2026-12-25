@@ -1,6 +1,6 @@
 import { Button, Input, Modal, Select } from "antd";
 import type { CSSProperties, FC } from "react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSnapshot } from "valtio";
 import {
@@ -16,6 +16,7 @@ import { cloudOcrProviders, localOcrProviders } from "@/constants/ocrPlugins";
 import type { CloudOcrProvider, LocalOcrProvider } from "@/types/settings";
 import { ocrMarkdown, ocrTsv } from "./ocrExport";
 
+const ImageTextDialog = lazy(() => import("./ImageTextDialog"));
 const CloudOcrDialog = lazy(() => import("./CloudOcrDialog"));
 const ImageCard: FC<ClipboardItem> = (props) => {
   const { imageThumbnailPath, id, isSensitive } = props;
@@ -29,6 +30,7 @@ const ImageCard: FC<ClipboardItem> = (props) => {
   const [preferred, setPreferred] = useState<LocalOcrProvider>();
   const [resultProvider, setResultProvider] = useState<LocalOcrProvider>();
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [imageSelectionOpen, setImageSelectionOpen] = useState(false);
   const [cloudResultProvider, setCloudResultProvider] = useState<CloudOcrProvider>();
   const fileImage = props.kind === "files";
   const [file] = props.fileEntries ?? [];
@@ -45,6 +47,8 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     : providers.includes(clipboard.capture.ocrProvider)
       ? clipboard.capture.ocrProvider
       : providers[0];
+  const imageSelectionProvider = providers.find((p) => p === provider && (p === "native" || p === "paddleV6"))
+    ?? providers.find((p) => p === "paddleV6" || p === "native");
   const clouds = cloudOcrProviders(clipboard.capture);
   const cloudEnabled = !fileImage && clipboard.capture.image && clipboard.capture.imageOcr && !isSensitive && clouds.length > 0;
   const enabled =
@@ -52,6 +56,9 @@ const ImageCard: FC<ClipboardItem> = (props) => {
     clipboard.capture.imageOcr &&
     (!fileImage || supportedFile) && providers.length > 0 &&
     !isSensitive;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cancel the viewer on any source or eligibility change.
+  useEffect(() => { setImageSelectionOpen(false); }, [enabled, imageSelectionProvider, id, props.contentHash]);
 
   const handleRecognize = async (regenerate = false) => {
     if (busy || !enabled) return;
@@ -108,6 +115,18 @@ const ImageCard: FC<ClipboardItem> = (props) => {
         >
           {busy ? t("ocr.running") : t(fileImage ? "ocr.fileOpen" : "ocr.open")}
         </button>
+      ) : null}
+      {!fileImage && enabled && imageSelectionProvider ? (
+        <button className="self-start border-0 bg-transparent px-1 text-ant-primary text-xs" type="button" disabled={busy}
+          onClick={(event) => { event.stopPropagation(); setImageSelectionOpen(true); }}
+          onDoubleClick={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
+          {t("ocr.imageSelection")}
+        </button>
+      ) : null}
+      {!fileImage && enabled && imageSelectionProvider && imageSelectionOpen ? (
+        <Suspense fallback={null}>
+          <ImageTextDialog key={`${id}:${props.contentHash}:${imageSelectionProvider}`} id={id} contentHash={props.contentHash} provider={imageSelectionProvider} close={() => setImageSelectionOpen(false)} />
+        </Suspense>
       ) : null}
       {cloudEnabled ? (
         <button className="self-start border-0 bg-transparent px-1 text-ant-primary text-xs" type="button"

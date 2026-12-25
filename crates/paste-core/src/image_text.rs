@@ -2,7 +2,7 @@
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct PixelRect {
     x: f64,
     y: f64,
@@ -119,10 +119,10 @@ impl SpanSeparator {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
 pub struct TextAnchor { pub span: usize, pub boundary: usize }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct TextSelection { pub text: String, pub rects: Vec<PixelRect> }
 
 /// The OCR adapter supplies spans in reading order and explicit separators.
@@ -135,6 +135,9 @@ impl ImageTextDocument {
         let bytes = spans.iter().map(|(separator, span)| separator.as_str().len() + span.text.len()).sum::<usize>();
         if bytes > 16 * 1024 { return None; }
         Some(Self { spans })
+    }
+    pub fn span_grapheme_count(&self, index: usize) -> Option<usize> {
+        self.spans.get(index).map(|(_, span)| span.grapheme_count())
     }
     pub fn select(&self, a: TextAnchor, b: TextAnchor) -> Option<TextSelection> {
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
