@@ -1,17 +1,17 @@
 {
   "name": "pasteatlas",
   "private": true,
-  "version": "0.6.0-alpha.20",
+  "version": "0.6.0-alpha.21",
   "description": "Local-first open-source clipboard workbench for Windows and macOS.",
   "author": "HawChow; derived from EcoPaste by ayangweb",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/hawchou1995/PasteAtlas#readme",
+  "homepage": "https://github.com/hawchou1995/Paste3000#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hawchou1995/PasteAtlas.git"
+    "url": "git+https://github.com/hawchou1995/Paste3000.git"
   },
   "bugs": {
-    "url": "https://github.com/hawchou1995/PasteAtlas/issues"
+    "url": "https://github.com/hawchou1995/Paste3000/issues"
   },
   "type": "module",
   "packageManager": "pnpm@10.33.1",

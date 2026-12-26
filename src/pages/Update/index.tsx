@@ -16,6 +16,7 @@ import {
   type UpdateMetadata,
 } from "@/commands";
 import { TAURI_EVENT } from "@/constants/events";
+import { GITHUB_URL } from "@/constants/urls";
 import { WINDOW_LABEL } from "@/constants/windows";
 import { useTauriListen } from "@/hooks/useTauriListen";
 import { log } from "@/utils/log";
@@ -183,7 +184,7 @@ const Update: FC = () => {
       await openExternalUrl(
         update
           ? resolveReleaseNotesUrl(update.version)
-          : "https://github.com/hawchou1995/PasteAtlas/releases",
+          : `${GITHUB_URL}/releases`,
       );
     } catch (error) {
       log.warn("open update release notes failed", error);
@@ -415,7 +416,7 @@ function resolveProgressPercent(
 function resolveReleaseNotesUrl(version: string) {
   const tag = version.startsWith("v") ? version : `v${version}`;
 
-  return `https://github.com/hawchou1995/PasteAtlas/releases/tag/${tag}`;
+  return `${GITHUB_URL}/releases/tag/${tag}`;
 }
 
 function formatBytes(value: number) {

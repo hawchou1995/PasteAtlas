@@ -1,4 +1,4 @@
-# Google Drive and Baidu Netdisk snapshot transports
+# Google Drive snapshot transport
 
 This release adds a manual, bounded Google Drive adapter to the existing encrypted
 snapshot transport. It does not register a third-party app, sign in to a user's
@@ -43,32 +43,3 @@ Official references:
 - [Multipart uploads](https://developers.google.com/workspace/drive/api/guides/manage-uploads)
 - [Drive file searches](https://developers.google.com/workspace/drive/api/guides/search-files)
 - [Native app OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
-
-## Baidu Netdisk (not connected; path planning only)
-
-Baidu's official, Apache-2.0 [Go SDK](https://github.com/baidu-netdisk/baidu-drive-sdk-go)
-documents developer-registered app credentials, directory-scoped OAuth with
-registered loopback redirect, explicit user authorization and returned authorized
-paths, and a three-step upload (precreate, block upload, create) with provider
-required MD5 checks. Download is metadata to provider-issued temporary download
-link; neither blindly forwarding credentials to a dynamic URL nor allowing
-unvalidated redirects is acceptable. Its documented API injects the access
-token into query parameters; the existing client must not be used until its
-logging and intermediary behavior are verified to redact credentials.
-
-The current foundation validates only the conservative intended
-`/apps/<registered app folder>/<immutable UUID snapshot>.paste3000sync` path.
-A well-formed path is **not** a verified authorization grant. Before live
-support, implement directory authorization with the app's own registered
-client (not a shared client secret in source), strictly match the actually
-returned paths, use user-consented secure credentials, accidental overwrite
-protection, response and length limits, explicit allowlisting/validation for
-provider-issued download links, and secure query-token handling. No network
-or OAuth implementation is provided for Baidu in this release, and it must
-not be shown as connected or selectable for transfer. Chinese/custom app-folder
-names outside the conservative segment policy need explicit validation review.
-
-Only synthetic request planning and response fixtures are included. There has
-been no contact with either user's actual cloud account. Rust test execution
-requires the integrated native toolchain/CI; successful source review is not
-live provider verification.

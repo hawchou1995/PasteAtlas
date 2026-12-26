@@ -1,12 +1,13 @@
 [package]
 name = "paste3000-core"
-version = "0.6.0-alpha.20"
+version = "0.6.0-alpha.21"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
 
 [features]
 default = []
+encrypted-sync = ["dep:argon2", "dep:chacha20poly1305", "dep:rand", "dep:zeroize"]
 sqlite-types = [
     "dep:sqlx",
     "dep:blake3",
@@ -17,6 +18,10 @@ sqlite-types = [
 ]
 
 [dependencies]
+argon2 = { version = "0.5", features = ["std"], optional = true }
+chacha20poly1305 = { version = "0.10", features = ["std"], optional = true }
+rand = { version = "0.8", optional = true }
+zeroize = { version = "1", optional = true }
 regex = "1"
 unicode-segmentation = "1.13.3"
 serde = { version = "1", features = ["derive"] }

@@ -1,6 +1,6 @@
 [package]
 name = "paste3000-native-readonly"
-version = "0.6.0-alpha.20"
+version = "0.6.0-alpha.21"
 edition = "2021"
 publish = false
 license = "Apache-2.0"

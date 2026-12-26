@@ -17,7 +17,7 @@ use crate::settings::{SettingsStore, Update as UpdateSettings, UpdateFrequency};
 
 const UPDATE_PROGRESS_EVENT: &str = "update://progress";
 const DEFAULT_STABLE_ENDPOINT: &str =
-    "https://github.com/hawchou1995/PasteAtlas/releases/latest/download/latest.json";
+    "https://github.com/hawchou1995/Paste3000/releases/latest/download/latest.json";
 const AUTO_CHECK_INITIAL_DELAY_SECONDS: u64 = 8;
 const AUTO_CHECK_SETTINGS_REFRESH_SECONDS: u64 = 60 * 60;
 const AUTO_CHECK_FAILURE_RETRY_SECONDS: u64 = 60 * 60;
@@ -399,7 +399,7 @@ fn is_release_download(url: &Url, version: &str) -> bool {
         && url.query().is_none()
         && url.fragment().is_none()
         && url.path().starts_with(&format!(
-            "/hawchou1995/PasteAtlas/releases/download/v{version}/"
+            "/hawchou1995/Paste3000/releases/download/v{version}/"
         ))
 }
 
@@ -552,17 +552,35 @@ mod tests {
     }
 
     #[test]
+    fn stable_endpoint_targets_paste3000_repository() {
+        assert_eq!(
+            DEFAULT_STABLE_ENDPOINT,
+            "https://github.com/hawchou1995/Paste3000/releases/latest/download/latest.json"
+        );
+        assert!(!DEFAULT_STABLE_ENDPOINT.contains("/PasteAtlas/"));
+    }
+
+    #[test]
     fn release_download_is_bound_to_repo_and_version() {
-        let valid =
-            "https://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe";
+        let valid = "https://github.com/hawchou1995/Paste3000/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe";
         assert!(is_release_download(&Url::parse(valid).unwrap(), "0.3.0"));
         assert!(!is_release_download(&Url::parse(valid).unwrap(), "0.3.1"));
         for invalid in [
-            "http://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe",
-            "https://example.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe",
-            "https://github.com/hawchou1995/Other/releases/download/v0.3.0/PasteAtlas.exe",
+            "http://github.com/hawchou1995/Paste3000/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe",
+            "https://example.com/hawchou1995/Paste3000/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe",
+            "https://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/PasteAtlas.exe",
+            "https://github.com/hawchou1995/PasteAtlas/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe",
+            "https://github.com/hawchou1995/Other/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe",
+            "https://github.com/hawchou1995/Paste3000-archive/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe",
+            "https://github.com:8443/hawchou1995/Paste3000/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe",
+            "https://user@github.com/hawchou1995/Paste3000/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe",
+            "https://github.com/hawchou1995/Paste3000/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe?download=1",
+            "https://github.com/hawchou1995/Paste3000/releases/download/v0.3.0/Paste3000-v0.3.0-windows-x86_64.exe#fragment",
         ] {
-            assert!(!is_release_download(&Url::parse(invalid).unwrap(), "0.3.0"));
+            assert!(
+                !is_release_download(&Url::parse(invalid).unwrap(), "0.3.0"),
+                "unexpectedly accepted {invalid}"
+            );
         }
     }
 

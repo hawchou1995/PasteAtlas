@@ -1,11 +1,11 @@
 [package]
 name = "PasteAtlas"
-version = "0.6.0-alpha.20"
+version = "0.6.0-alpha.21"
 description = "Paste3000: local-first clipboard workbench"
 authors = ["ayangweb (upstream)", "HawChow"]
 license = "Apache-2.0"
-homepage = "https://github.com/hawchou1995/PasteAtlas"
-repository = "https://github.com/hawchou1995/PasteAtlas"
+homepage = "https://github.com/hawchou1995/Paste3000"
+repository = "https://github.com/hawchou1995/Paste3000"
 readme = "../README.md"
 publish = false
 edition = "2021"

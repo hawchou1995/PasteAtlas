@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.21] - Candidate
+
+- Use the Paste3000 repository for support and signed updates. Remove the inactive Netdisk option and keep Baidu OCR. Measure startup and repeated hotkeys in one native guest event loop.
+
 ## [0.6.0-alpha.20] - Candidate
 
 - Route resident global hotkeys to Slint and verify cross-process focus, exact paste and self-write suppression in the Windows guest. Add rich target checks, installed IME evidence and a paired Tauri/WebView2 benchmark. The shipped Tauri entry point is unchanged.

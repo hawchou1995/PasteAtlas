@@ -23,9 +23,29 @@ test("display identity uses Paste3000 while installer and data compatibility rem
   );
   assert.match(
     read("src-tauri/src/update.rs"),
-    /hawchou1995\/PasteAtlas\/releases/,
+    /hawchou1995\/Paste3000\/releases/,
   );
   assert.match(read("src-tauri/src/core/paths.rs"), /PasteAtlasData/);
+});
+
+test("support, repository and release links use the official project", () => {
+  const project = "https://github.com/hawchou1995/Paste3000";
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.homepage, `${project}#readme`);
+  assert.equal(pkg.repository.url, `git+${project}.git`);
+  assert.equal(pkg.bugs.url, `${project}/issues`);
+  for (const file of ["src-tauri/Cargo.toml", "src/constants/urls.ts", "src-tauri/src/tray/mod.rs"]) {
+    assert.ok(read(file).includes(project), file);
+  }
+  assert.doesNotMatch(read("src/pages/Update/index.tsx"), /hawchou1995\/PasteAtlas/);
+});
+
+test("snapshot choices omit unsupported Netdisk and keep existing providers", () => {
+  const modal = read("src/pages/Preference/components/CloudSyncModal.tsx");
+  assert.doesNotMatch(modal, /baidu|百度网盘/i);
+  for (const kind of ["local", "webDav", "s3", "drive"]) {
+    assert.ok(modal.includes(`value: "${kind}"`));
+  }
 });
 
 test("Muse artwork is retained and desktop/public PNG assets are consistent", () => {

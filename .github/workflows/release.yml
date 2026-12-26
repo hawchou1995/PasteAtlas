@@ -1,4 +1,4 @@
-name: PasteAtlas signed release candidate
+name: Paste3000 signed release candidate
 on:
   workflow_dispatch:
     inputs:
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pasteatlas-release-${{ inputs.tag }}
+  group: paste3000-release-${{ inputs.tag }}
   cancel-in-progress: false
 jobs:
   build:

@@ -172,14 +172,6 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
             { label: "WebDAV (HTTPS)", value: "webDav" },
             { label: "AWS S3 (presigned URL)", value: "s3" },
             { label: "Google Drive (appDataFolder)", value: "drive" },
-            {
-              disabled: true,
-              label: t(
-                "百度网盘（直连授权待实现）",
-                "Baidu Netdisk (direct authorization pending)",
-              ),
-              value: "baidu",
-            },
           ]}
           value={provider}
         />
@@ -425,8 +417,8 @@ const CloudSyncModal: FC<Props> = ({ onClose }) => {
         {status && <Typography.Text role="status">{status}</Typography.Text>}
         <Typography.Text type="secondary">
           {t(
-            "百度网盘尚无直连授权，可通过官方客户端传输加密文件。S3/Google Drive 直连需本人提供限定授权。",
-            "Baidu Netdisk direct authorization is not available yet. Transfer encrypted files through your official cloud drive client instead. Direct S3/Drive adapters need user-provided scoped authorization.",
+            "手动快照使用单独的 S3 预签名地址或 Google Drive 短期令牌。",
+            "Manual snapshots use a separate S3 presigned URL or a short-lived Google Drive token.",
           )}
         </Typography.Text>
       </div>

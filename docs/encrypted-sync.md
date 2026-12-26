@@ -20,7 +20,6 @@ This is an explicit, one-shot, append-only encrypted text snapshot transport, di
 
 **Google Drive**: use a separately registered application-specific OAuth client and an explicit short-lived `drive.appdata` authorization. Same app and UUID on both devices. The direct transport is limited to appDataFolder and marked encrypted snapshots; login, refresh and automatic authorization are not implemented. Drive names are not atomically unique across devices; conflicting listings fail closed and the app never deletes remote files. See [provider details](cloud-sync-drive.md).
 
-**Baidu Netdisk**: direct authorization and transport are not implemented; the disabled option accurately indicates that. For now transfer the encrypted snapshot with an approved official cloud client. A later official registered application flow must verify the authorized app directory and avoid credential leakage in URLs/logs; no undocumented browser session endpoints.
 
 
 ## References, not copied code
@@ -29,7 +28,6 @@ This is an explicit, one-shot, append-only encrypted text snapshot transport, di
 - [Amazon S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
 - [Google Drive application data folder](https://developers.google.com/workspace/drive/api/guides/appdata)
 - [Google native OAuth authorization](https://developers.google.com/identity/protocols/oauth2/native-app)
-- [Baidu Netdisk official SDK](https://github.com/baidu-netdisk/baidu-drive-sdk-go)
 - [ScriptCat cloud sync](https://github.com/scriptscat/scriptcat): GPLv3; design reference only, no code imported. Its provider race/conflict discussion informed append-only behavior.
 - [Tampermonkey help, sync](https://www.tampermonkey.net/faq.php?ext=gcal&q=Q105&version=5.3.6216): design reference only.
 

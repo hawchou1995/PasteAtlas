@@ -11,8 +11,9 @@ from urllib.parse import quote
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "release-assets"
-ENDPOINT = "https://github.com/hawchou1995/PasteAtlas/releases/latest/download/latest.json"
-BASE = "https://github.com/hawchou1995/PasteAtlas/releases/download"
+OFFICIAL_REPO = "https://github.com/hawchou1995/Paste3000"
+ENDPOINT = f"{OFFICIAL_REPO}/releases/latest/download/latest.json"
+BASE = f"{OFFICIAL_REPO}/releases/download"
 PLATFORMS = {"windows-x86_64": ".exe", "darwin-x86_64": ".app.tar.gz", "darwin-aarch64": ".app.tar.gz"}
 
 
@@ -31,7 +32,7 @@ def verify_tag():
 def prepare_signing():
     key = os.environ.get("PASTEATLAS_UPDATE_PUBKEY", "").strip()
     if not key or not os.environ.get("TAURI_SIGNING_PRIVATE_KEY", "").strip():
-        raise ValueError("PasteAtlas release signing key pair is not configured")
+        raise ValueError("Paste3000 release signing key pair is not configured")
     # Public trust root only. Private key stays in the build step's environment.
     config = {"bundle": {"createUpdaterArtifacts": True}, "plugins": {"updater": {"pubkey": key, "endpoints": [ENDPOINT]}}}
     (ROOT / "src-tauri" / "tauri.release.generated.json").write_text(json.dumps(config), encoding="utf-8")
@@ -45,7 +46,7 @@ def exactly_one(directory, pattern):
 
 
 def asset_base(tag, platform):
-    return f"PasteAtlas-{tag}-{platform}"
+    return f"Paste3000-{tag}-{platform}"
 
 
 def stage():
@@ -77,7 +78,10 @@ def manifest():
             raise ValueError(f"empty updater signature: {name}")
         if platform.startswith("darwin-"):
             exactly_one(ASSETS, asset_base(tag, platform) + ".dmg")
-        result["platforms"][platform] = {"signature": signature, "url": f"{BASE}/{tag}/{quote(package.name)}"}
+        url = f"{BASE}/{tag}/{quote(package.name)}"
+        if not url.startswith(f"{OFFICIAL_REPO}/releases/download/{tag}/"):
+            raise ValueError(f"release asset URL is outside the official Paste3000 repository: {url}")
+        result["platforms"][platform] = {"signature": signature, "url": url}
     (ASSETS / "latest.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
 
