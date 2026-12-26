@@ -170,6 +170,7 @@ impl Round {
         )?;
         let listener = Registration::start()?;
         let ready_ms = started.elapsed().as_secs_f64() * 1000.;
+        eprintln!("PAIR_STAGE query");
         let rows = rt.block_on(page(&pool, false))?;
         Ok(Self {
             rows,

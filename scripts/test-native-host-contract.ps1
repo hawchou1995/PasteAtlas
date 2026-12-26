@@ -26,4 +26,15 @@ foreach($key in @('Alive','Owner','Sequence','Foreground','Focused')){
 }
 $context.Owner=$false; $context.Focused=$false
 if((Get-RichStage @context) -cne 'rtf-owner'){throw 'A foreign owner must stop delivery before refocusing'}
-'PASS resident and RTF projection, 13 rejection cases, three render cases and seven target guards'
+# Compile the exact helper in memory. No P/Invoke calls or window creation here.
+$probe=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'test-native-host-guest.ps1') -Raw
+$source=[regex]::Match($probe,"(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@").Groups[1].Value
+if(!$source){throw 'No RichEdit helper'}
+Add-Type -TypeDefinition $source
+if($source -notmatch '(?s)AttachThreadInput[(]current, foreground, true[)].*try.*BringWindowToTop[(]form[)].*finally.*AttachThreadInput[(]current, foreground, false[)]'){
+    throw 'Missing bounded RichEdit foreground handoff'
+}
+if($probe -notmatch '(?s)RichProbe]::Activate.*while[(].*if[(][$]stage -ne ''rtf-paste''[)].*[$]box.Paste'){
+    throw 'RichEdit delivery must require a fresh target check after activation'
+}
+'PASS resident and RTF projection, 13 rejection cases, three render cases, seven target guards and bounded activation'

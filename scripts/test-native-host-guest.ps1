@@ -80,9 +80,24 @@ public static class RichProbe {
         uint owner;
         return GetWindowThreadProcessId(GetClipboardOwner(),out owner)!=0 && owner==publisher;
     }
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr form);
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
     public static void Activate(IntPtr form, IntPtr editor) {
-        SetForegroundWindow(form);
-        if(GetForegroundWindow()==form) SetFocus(editor);
+        uint current = GetCurrentThreadId();
+        if (GetWindowThreadProcessId(form, out _) != current ||
+            GetWindowThreadProcessId(editor, out _) != current) return;
+        IntPtr active = GetForegroundWindow();
+        uint foreground = active == IntPtr.Zero ? 0 : GetWindowThreadProcessId(active, out _);
+        bool attached = foreground != 0 && foreground != current && AttachThreadInput(current, foreground, true);
+        try {
+            BringWindowToTop(form);
+            SetForegroundWindow(form);
+            if (GetForegroundWindow() == form) SetFocus(editor);
+        } finally {
+            if (attached && !AttachThreadInput(current, foreground, false))
+                throw new InvalidOperationException("RichEdit foreground release failed");
+        }
     }
 }
 '@
@@ -105,8 +120,8 @@ public static class RichProbe {
             Alive = !$p.HasExited
             Owner = [RichProbe]::OwnedBy($p.Id)
             Sequence = $seq -ne 0 -and [RichProbe]::GetClipboardSequenceNumber() -eq $seq
-            Foreground = [RichProbe]::GetForegroundWindow() -eq $form.Handle
-            Focused = [RichProbe]::GetFocus() -eq $box.Handle
+            Foreground = [RichProbe]::GetForegroundWindow().ToInt64() -eq $form.Handle.ToInt64()
+            Focused = [RichProbe]::GetFocus().ToInt64() -eq $box.Handle.ToInt64()
         }
         $stage=Get-RichStage @context
         if($stage -eq 'rtf-paste'){break}

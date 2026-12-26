@@ -35,6 +35,32 @@ def parse_sample(line, index):
     return item
 
 
+class PairFailure(ValueError):
+    """A fixed diagnostic, never a path, raw exception, or guest output."""
+
+
+def last_stage(data):
+    pattern = rb'PAIR_STAGE (guard|app|ready|profile|database|query|window|draw|fts|destroy|close|exit)'
+    for line in reversed(data.splitlines()):
+        match = re.fullmatch(pattern, line)
+        if match:
+            return match[1].decode('ascii')
+    return 'unknown'
+
+
+def read_sample(data, index):
+    if not data:
+        raise PairFailure('early-exit')
+    if not data.startswith(b'PAIR_SAMPLE '):
+        raise PairFailure('unexpected-output')
+    try:
+        line = data.decode('ascii').strip()
+        parse_sample(line, index)
+        return line
+    except ValueError:
+        raise PairFailure('invalid-sample') from None
+
+
 def validate_run(lines, before, after, process_index):
     require(type(process_index) is int and 1 <= process_index <= 5)
     require(len(lines) == 4 and lines[3] == 'PAIR_PASS' and before == after)
@@ -92,7 +118,7 @@ def run_one(exe, directory, host, process_index, expected):
     mode = '--guest-pair-soak' if soak else '--guest-pair'
     lines, series = [], []
     process = subprocess.Popen([exe, mode], cwd=directory, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                creationflags=subprocess.CREATE_NO_WINDOW)
     messages = queue.Queue(6)
 
@@ -103,19 +129,32 @@ def run_one(exe, directory, host, process_index, expected):
             if not data:
                 break
 
+    stage = 'unknown'
+
+    def diagnostics():
+        nonlocal stage
+        for line in iter(lambda: process.stderr.readline(4096), b''):
+            marker = last_stage(line)
+            if marker != 'unknown':
+                stage = marker
+
     thread = threading.Thread(target=receive, daemon=True)
+    trace = threading.Thread(target=diagnostics, daemon=True)
+    trace.start()
     thread.start()
     try:
         for index in range(3):
-            line = messages.get(timeout=90).decode('ascii').strip()
-            parse_sample(line, index)
-            lines.append(line)
+            lines.append(read_sample(messages.get(timeout=90), index))
         if soak:
             series = measure(process.pid, host)
         lines.append(messages.get(timeout=65).decode('ascii').strip())
         require(messages.get(timeout=20) == b'' and process.wait(timeout=20) == 0)
         samples = validate_run(lines, expected, hashlib.sha256(db.read_bytes()).digest(), process_index)
         return samples, series
+    except Exception as error:
+        trace.join(1)
+        reason = str(error) if isinstance(error, PairFailure) else type(error).__name__
+        raise PairFailure(f'{stage}-{len(lines)}-{reason}') from None
     finally:
         if process.poll() is None:
             try:
@@ -128,7 +167,9 @@ def run_one(exe, directory, host, process_index, expected):
                 process.kill()
                 process.wait(10)
         thread.join(3)
+        trace.join(3)
         process.stdout.close()
+        process.stderr.close()
 
 
 def main():
@@ -169,8 +210,9 @@ def main():
         result['unchanged'] = True
         (out/'pair.json').write_text(json.dumps(result, allow_nan=False), encoding='utf-8')
     except Exception as error:
-        (out/'failure.json').write_text(json.dumps({'stage': stage, 'error': type(error).__name__}), encoding='utf-8')
-        raise RuntimeError(f'Paired guest failed at {stage} ({type(error).__name__})') from None
+        reason = str(error) if isinstance(error, PairFailure) else type(error).__name__
+        (out/'failure.json').write_text(json.dumps({'stage': stage, 'error': reason}), encoding='utf-8')
+        raise RuntimeError(f'Paired guest failed at {stage} ({reason})') from None
     finally:
         shutil.rmtree(directory)
     print('PASS identical database, 5 new processes and 10 in-process window reopens, 150 FTS and 5 minutes per host')

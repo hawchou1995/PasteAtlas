@@ -20,6 +20,21 @@ class Contract(unittest.TestCase):
                 pair.parse_sample('PAIR_SAMPLE '+json.dumps(self.sample()|change),0)
         self.assertEqual(pair.parse_sample('PAIR_SAMPLE '+json.dumps(self.sample()),0),self.sample())
 
+    def test_failure_diagnostics_accept_only_fixed_stages(self):
+        raw = b'PAIR_STAGE app\r\nPAIR_STAGE window\r\nC:/private/data\n'
+        self.assertEqual(pair.last_stage(raw), 'window')
+        self.assertEqual(pair.last_stage(b'PAIR_STAGE app\nPAIR_STAGE ready\n'), 'ready')
+        for data in (b'', b'PAIR_STAGE window data', b'PAIR_STAGE C:/private',
+                     b'PAIR_STAGE not-allowed', b'Error: unknown', b'garbage PAIR_STAGE app'):
+            self.assertEqual(pair.last_stage(data), 'unknown')
+        for raw, reason in ((b'', 'early-exit'), (b'untrusted path', 'unexpected-output'),
+                            (b'PAIR_SAMPLE {}', 'invalid-sample')):
+            with self.assertRaises(pair.PairFailure) as caught:
+                pair.read_sample(raw, 0)
+            self.assertEqual(str(caught.exception), reason)
+        valid = 'PAIR_SAMPLE ' + json.dumps(self.sample())
+        self.assertEqual(pair.read_sample((valid + '\r\n').encode(), 0), valid)
+
     def test_process_and_duration_gates(self):
         points=[dict(seconds=5*i, privateBytes=9000000, workingBytes=5000000,
                      cpuSeconds=i/10, processes=2, webviews=0) for i in range(61)]

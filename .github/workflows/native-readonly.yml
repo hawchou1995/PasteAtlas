@@ -93,7 +93,7 @@ jobs:
   native-host:
     needs: native-build
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -118,7 +118,18 @@ jobs:
           python -m pip install --disable-pip-version-check playwright==1.56.0
           if ($LASTEXITCODE -ne 0) { throw 'Guest Playwright installation failed' }
           python -B scripts/test-native-browser-guest.py experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Paste3000-native-host-report
+          path: |
+            ${{ runner.temp }}/paste3000-native-host-report/resident.json
+            ${{ runner.temp }}/paste3000-native-host-report/resident-failure.json
+            ${{ runner.temp }}/paste3000-native-host-report/browser.png
+            ${{ runner.temp }}/paste3000-native-host-report/browser.json
+          if-no-files-found: error
       - name: Try Microsoft Pinyin on disposable Windows only
+        timeout-minutes: 24
         if: "!cancelled()"
         shell: powershell
         run: |
@@ -156,12 +167,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Paste3000-native-host-report
+          name: Paste3000-native-ime-report
           path: |
-            ${{ runner.temp }}/paste3000-native-host-report/resident.json
-            ${{ runner.temp }}/paste3000-native-host-report/resident-failure.json
-            ${{ runner.temp }}/paste3000-native-host-report/browser.png
-            ${{ runner.temp }}/paste3000-native-host-report/browser.json
             ${{ runner.temp }}/paste3000-native-host-report/language.json
             ${{ runner.temp }}/paste3000-native-host-report/ime.json
           if-no-files-found: error
