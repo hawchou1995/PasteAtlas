@@ -194,6 +194,23 @@ jobs:
           New-Item -Path dist -ItemType Directory -Force | Out-Null
           Copy-Item experiments/host-benchmark/index.html dist/index.html
           cargo +1.96.0 build --locked --release --manifest-path src-tauri/Cargo.toml --example guest_pair --features guest-pair
+      # The standalone Cargo example imports TaskDialogIndirect but does not
+      # inherit the desktop binary's Common Controls v6 manifest.
+      - name: Embed and verify Common Controls v6 in the benchmark executable
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'src-tauri/target/release/examples/guest_pair.exe').Path
+          $mt = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" | Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (!$mt) { throw 'Windows manifest tool missing' }
+          & $mt.FullName -nologo -manifest experiments/host-benchmark/guest_pair.manifest "-outputresource:$exe;#1"
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to embed example manifest' }
+          $target = Join-Path $env:RUNNER_TEMP 'guest_pair.manifest'
+          & $mt.FullName -nologo "-inputresource:$exe;#1" "-out:$target"
+          if ($LASTEXITCODE -ne 0) {throw 'Missing executable manifest resource 1'}
+          [xml]$doc = Get-Content -LiteralPath $target -Raw
+          $dependency = $doc.assembly.dependency.dependentAssembly.assemblyIdentity
+          if ($dependency.name -cne 'Microsoft.Windows.Common-Controls' -or $dependency.version -ne '6.0.0.0' -or $dependency.publicKeyToken -ne '6595b64144ccf1df') { throw 'Common controls v6 activation missing' }
+          Write-Output 'PASS manifest ID 1 with Microsoft.Windows.Common-Controls 6.0.0.0'
       - uses: actions/upload-artifact@v4
         with:
           name: Paste3000-webview-guest-exe
