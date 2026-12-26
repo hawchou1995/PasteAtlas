@@ -2,6 +2,7 @@ param([Parameter(Mandatory=$true)][string]$Exe)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Disposable GitHub-hosted Windows guest only.' }
 if (![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive guest session required.' }
+. (Join-Path $PSScriptRoot 'native-capture-diagnostics.ps1')
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;
@@ -226,8 +227,10 @@ try {
  $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $out 'capture.json') -Encoding utf8
  Write-Output "M2_CAPTURE_PASS processes=5 samples=$($samples.Count) soakSec=$($resource.elapsedSec) soakSamples=$($resource.sampleCount) peakPrivateBytes=$($resource.privateBytesPeak) cpuSecondsDelta=$($resource.cpuSecondsDelta) screenshotColors=$($shot.pixelColors)"
 } catch {
- Write-Output "M2_CAPTURE_FAIL stage=$stage samples=$($samples.Count)"
- throw 'Native capture guest validation failed.'
+ $failure=$_
+ $exitCode=if ($started.Count -eq $i -and $p.HasExited) { $p.ExitCode }
+ Write-CaptureFailure (Join-Path $out 'failure.json') $stage $samples.Count $failure $err $exitCode
+ throw 'Native capture guest validation failed. See M2_CAPTURE_FAIL and failure.json.'
 } finally {
  Stop-StartedTrees $started
 }

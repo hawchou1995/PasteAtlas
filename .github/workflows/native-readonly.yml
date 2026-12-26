@@ -48,7 +48,11 @@ jobs:
           name: Paste3000-native-readonly-report
           path: ${{ runner.temp }}/paste3000-native-readonly-report/
           if-no-files-found: error
+      - name: Check redacted capture failure diagnostics
+        shell: pwsh
+        run: ./scripts/test-native-capture-diagnostics.ps1
       - name: M2 synthetic Win32 events, restart, first frame, 10k FTS and five-minute process tree
+        id: capture
         shell: pwsh
         run: ./scripts/test-native-capture-guest.ps1 -Exe experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
       - uses: actions/upload-artifact@v4
@@ -57,4 +61,11 @@ jobs:
           path: |
             ${{ runner.temp }}/paste3000-native-capture-report/capture.png
             ${{ runner.temp }}/paste3000-native-capture-report/capture.json
+          if-no-files-found: error
+      - name: Preserve only the redacted M2 failure summary
+        if: failure() && steps.capture.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Paste3000-native-capture-failure
+          path: ${{ runner.temp }}/paste3000-native-capture-report/failure.json
           if-no-files-found: error

@@ -31,6 +31,11 @@ refreshes and one filtered sample. The listener unregisters and joins before
 the pool closes. The next round verifies persistence before clearing the two
 synthetic captures. A final reopen verifies the last round before cleanup.
 
+If capture fails, the job stays failed. The failure artifact contains only
+`failure.json` with the stage, script line, fixed error categories, optional
+exit code and number of validated samples. Raw stdout, stderr, paths and
+partial screenshots stay on the runner.
+
 ## Measurement limits
 
 The Windows workflow runs five new processes, each with two in-process
