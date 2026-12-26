@@ -31,13 +31,22 @@ class Contract(unittest.TestCase):
             pair.validate_series(points,'tauri')
         pair.validate_series([dict(row,webviews=1) for row in points],'tauri')
 
+    def test_one_new_process_then_two_window_reopens_per_cycle(self):
+        lines=['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+['PAIR_PASS']
+        samples=pair.validate_run(lines,b'a',b'a',process_index=4)
+        self.assertEqual([(s['processIndex'],s['sampleKind']) for s in samples],
+                         [(4,'new-process'),(4,'window-reopen'),(4,'window-reopen')])
+        for bad in (0, 6, True, '1'):
+            with self.assertRaises(ValueError):
+                pair.validate_run(lines,b'a',b'a',process_index=bad)
+
     def test_file_identity_and_sequence(self):
-        pair.validate_run(['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+['PAIR_PASS'],b'a',b'a')
+        pair.validate_run(['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+['PAIR_PASS'],b'a',b'a',1)
         for suffix in ([],['PAIR_PASS','PAIR_PASS'],['other']):
             with self.assertRaises(ValueError):
-                pair.validate_run(['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+suffix,b'a',b'a')
+                pair.validate_run(['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+suffix,b'a',b'a',1)
         with self.assertRaises(ValueError):
-            pair.validate_run(['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+['PAIR_PASS'],b'a',b'b')
+            pair.validate_run(['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+['PAIR_PASS'],b'a',b'b',1)
 
 if __name__=='__main__':
     unittest.main()

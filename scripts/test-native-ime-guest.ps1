@@ -20,6 +20,32 @@ function Test-NativeImeGuestGuard {
     return ($UserInteractive -and $SessionId -gt 0 -and $ApartmentState -ceq 'STA')
 }
 
+function Test-NativeImeCandidateEvidence {
+    param([System.Collections.IDictionary]$Evidence)
+
+    if (-not [bool]$Evidence['candidate']) { return $false }
+    $source = [string]$Evidence['candidateSource']
+    $count = [int]$Evidence['candidateCount']
+    if ($source -eq 'imm') {
+        return ([bool]$Evidence['immCandidateEnumerated'] -and $count -gt 0)
+    }
+    if ($source -eq 'physical-selection') {
+        return (
+            $count -eq 0 -and -not [bool]$Evidence['immCandidateEnumerated'] -and
+            [int]$Evidence['selectionAttemptCount'] -eq 4 -and
+            [int]$Evidence['selectionCommitCount'] -eq 4 -and
+            [bool]$Evidence['physicalCommitObserved'] -and
+            [bool]$Evidence['selectionPreeditVerified'] -and
+            [bool]$Evidence['selectionRepeatStable'] -and
+            [bool]$Evidence['selectionDistinct'] -and
+            [bool]$Evidence['committed'] -and
+            [bool]$Evidence['committedNonAscii'] -and
+            [bool]$Evidence['physicalKeysOnly']
+        )
+    }
+    return $false
+}
+
 function Resolve-NativeImeOutcome {
     param([System.Collections.IDictionary]$Evidence)
 
@@ -32,15 +58,14 @@ function Resolve-NativeImeOutcome {
     $compositionLength = [int]$Evidence['compositionLength']
     $preeditIsolated = [bool]$Evidence['preeditIsolated']
     $candidate = [bool]$Evidence['candidate']
-    $candidateCount = [int]$Evidence['candidateCount']
     $committed = [bool]$Evidence['committed']
     $committedNonAscii = [bool]$Evidence['committedNonAscii']
     $restored = [bool]$Evidence['restored']
     $physicalKeysOnly = [bool]$Evidence['physicalKeysOnly']
 
-    $switchOk = $focusReady -and $imeContext -and $switched -and $layoutCount -gt 0 -and $eastCount -gt 0
+    $switchOk = $focusReady -and $imeContext -and [bool]$Evidence['imeOpen'] -and $switched -and $layoutCount -gt 0 -and $eastCount -gt 0
     $compositionOk = $composition -and $compositionLength -gt 0 -and $preeditIsolated
-    $candidateOk = $candidate -and $candidateCount -gt 0
+    $candidateOk = Test-NativeImeCandidateEvidence -Evidence $Evidence
     $commitOk = $committed -and $committedNonAscii -and $physicalKeysOnly
 
     if ($switchOk -and $compositionOk -and $candidateOk -and $commitOk -and $restored) {
@@ -76,8 +101,11 @@ function New-NativeImeReport {
     $outcome = Resolve-NativeImeOutcome -Evidence $Evidence
     $preferred = [string]$Evidence['preferredLanguage']
     if ($preferred -notin @('zh-CN', 'ja-JP')) { $preferred = 'auto' }
+    $candidateVerified = Test-NativeImeCandidateEvidence -Evidence $Evidence
+    $source = [string]$Evidence['candidateSource']
+    $candidateSource = $(if ($candidateVerified -and $source -in @('imm', 'physical-selection')) { $source } else { 'none' })
 
-    $intFields = @('layoutCount', 'eastAsianLayoutCount', 'compositionLength', 'candidateCount', 'elapsedMs')
+    $intFields = @('layoutCount', 'eastAsianLayoutCount', 'compositionLength', 'candidateCount', 'selectionAttemptCount', 'selectionCommitCount', 'elapsedMs')
     $numbers = @{}
     foreach ($field in $intFields) {
         $value = [int]$Evidence[$field]
@@ -99,8 +127,16 @@ function New-NativeImeReport {
         composition               = [bool]$Evidence['composition']
         compositionLength         = $numbers.compositionLength
         preeditIsolated           = [bool]$Evidence['preeditIsolated']
-        candidate                 = [bool]$Evidence['candidate']
+        candidate                 = $candidateVerified
         candidateCount            = $numbers.candidateCount
+        candidateSource           = $candidateSource
+        immCandidateEnumerated    = [bool]$Evidence['immCandidateEnumerated']
+        selectionAttemptCount     = $numbers.selectionAttemptCount
+        selectionCommitCount      = $numbers.selectionCommitCount
+        physicalCommitObserved    = [bool]$Evidence['physicalCommitObserved']
+        selectionPreeditVerified  = [bool]$Evidence['selectionPreeditVerified']
+        selectionRepeatStable     = [bool]$Evidence['selectionRepeatStable']
+        selectionDistinct         = [bool]$Evidence['selectionDistinct']
         committed                 = [bool]$Evidence['committed']
         committedNonAscii         = [bool]$Evidence['committedNonAscii']
         restored                  = [bool]$Evidence['restored']
@@ -302,6 +338,8 @@ public static class PasteAtlasImeProbe {
         if (himc == IntPtr.Zero) return false;
         try {
             int bytes = ImmGetCompositionString(himc, GCS_COMPSTR, IntPtr.Zero, 0);
+            // IMM_ERROR_NODATA means the previous composition has ended.
+            if (bytes == -1) return true;
             if (bytes < 0) return false;
             if (bytes == 0) return true;
             if (bytes > 65536) return false;
@@ -374,6 +412,47 @@ public static class PasteAtlasImeProbe {
         }
         return true;
     }
+
+    public static bool GetHanCommitEvidence(IntPtr hwnd, out int charCount, out int hanCount, out int otherCount) {
+        charCount = 0; hanCount = 0; otherCount = 0;
+        if (!IsWindow(hwnd)) return false;
+        int length = GetWindowTextLengthW(hwnd);
+        if (length < 0 || length > 1048576) return false;
+        if (length == 0) return true;
+        StringBuilder builder = new StringBuilder(length + 1);
+        int copied = GetWindowTextW(hwnd, builder, builder.Capacity);
+        charCount = copied;
+        for (int i = 0; i < copied; i++) {
+            int code = builder[i];
+            bool isHan = (code >= 0x3400 && code <= 0x4DBF) || (code >= 0x4E00 && code <= 0x9FFF) || (code >= 0xF900 && code <= 0xFAFF);
+            if (isHan) hanCount++; else otherCount++;
+        }
+        return true;
+    }
+
+    private static string[] selectionSamples = new string[4];
+
+    public static void ClearSelectionSamples() {
+        for (int i = 0; i < selectionSamples.Length; i++) selectionSamples[i] = null;
+    }
+
+    public static bool CaptureSelectionSample(IntPtr hwnd, int slot) {
+        if (slot < 0 || slot >= selectionSamples.Length || !IsWindow(hwnd)) return false;
+        int length = GetWindowTextLengthW(hwnd);
+        if (length <= 0 || length > 1024) return false;
+        StringBuilder builder = new StringBuilder(length + 1);
+        int copied = GetWindowTextW(hwnd, builder, builder.Capacity);
+        if (copied != length) return false;
+        selectionSamples[slot] = builder.ToString();
+        return true;
+    }
+
+    public static bool SelectionSamplesEqual(int first, int second) {
+        if (first < 0 || first >= selectionSamples.Length || second < 0 || second >= selectionSamples.Length) return false;
+        string a = selectionSamples[first];
+        string b = selectionSamples[second];
+        return a != null && a.Length > 0 && string.Equals(a, b, StringComparison.Ordinal);
+    }
 }
 "@
 Add-Type -TypeDefinition $nativeSource -ErrorAction Stop
@@ -429,6 +508,108 @@ function Read-ImeCommitted([IntPtr]$Hwnd) {
     return [pscustomobject]@{ Ok = [bool]$ok; Chars = [int]$chars; NonAscii = [int]$nonAscii }
 }
 
+function Assert-OwnImeTargetReady($Target) {
+    Assert-OwnImeFocus
+    if (-not [PasteAtlasImeProbe]::IsOwnedByCurrentProcess($script:imeFormHandle)) {
+        throw 'Probe window ownership left the current process; key synthesis aborted.'
+    }
+    $currentLayout = [PasteAtlasImeProbe]::GetKeyboardLayout(0)
+    if (($currentLayout.ToInt64() -band 0xffff) -ne [int]$Target.LangId -or -not [PasteAtlasImeProbe]::ImmIsIME($currentLayout)) {
+        throw 'Switched IME layout is no longer active; key synthesis aborted.'
+    }
+}
+
+function Invoke-ImeKeySelectionProbe([IntPtr]$Hwnd, $Target) {
+    [PasteAtlasImeProbe]::ClearSelectionSamples()
+    $attemptCount = 0
+    $commitCount = 0
+    $preeditVerified = $true
+    $physicalObserved = $false
+    $samples = @($false, $false, $false, $false)
+    $digits = @(1, 2, 1, 2)
+    $lastCommitted = $false
+    $lastNonAscii = $false
+
+    try {
+        for ($index = 0; $index -lt $digits.Count; $index++) {
+            Assert-OwnImeTargetReady -Target $Target
+            if ((Read-ImeComposition $Hwnd).Length -gt 0) {
+                [PasteAtlasImeProbe]::SendVirtualKey(0x1B)
+                $null = Wait-ImeUntil -Predicate { (Read-ImeComposition $Hwnd).Length -eq 0 } -TimeoutMs 3000
+            }
+            $null = [PasteAtlasImeProbe]::SetWindowTextW($Hwnd, '')
+            Invoke-ImePump -Milliseconds 120
+            $cleanComp = Read-ImeComposition $Hwnd
+            $cleanEdit = Read-ImeCommitted $Hwnd
+            if (-not $cleanComp.Ok -or $cleanComp.Length -ne 0 -or -not $cleanEdit.Ok -or $cleanEdit.Chars -ne 0) {
+                $preeditVerified = $false
+                break
+            }
+
+            foreach ($ch in 'nihao'.ToCharArray()) {
+                Assert-OwnImeTargetReady -Target $Target
+                $code = [int][char]$ch
+                [PasteAtlasImeProbe]::SendVirtualKey([uint16]($code - 32))
+                Invoke-ImePump -Milliseconds 60
+            }
+
+            $null = Wait-ImeUntil -Predicate { (Read-ImeComposition $Hwnd).Length -gt 0 } -TimeoutMs 4000
+            $roundComp = Read-ImeComposition $Hwnd
+            $roundPreEdit = Read-ImeCommitted $Hwnd
+            $roundPreOk = ($roundComp.Ok -and $roundComp.Length -gt 0 -and $roundPreEdit.Ok -and $roundPreEdit.Chars -eq 0)
+            if (-not $roundPreOk) {
+                $preeditVerified = $false
+                break
+            }
+
+            Assert-OwnImeTargetReady -Target $Target
+            $attemptCount++
+            [PasteAtlasImeProbe]::SendVirtualKey([uint16](0x30 + $digits[$index]))
+            $null = Wait-ImeUntil -Predicate { (Read-ImeComposition $Hwnd).Length -eq 0 -and (Read-ImeCommitted $Hwnd).Chars -gt 0 } -TimeoutMs 6000
+            Invoke-ImePump -Milliseconds 200
+
+            $afterComp = Read-ImeComposition $Hwnd
+            [int]$hanChars = 0
+            [int]$hanCount = 0
+            [int]$otherCount = 0
+            $hanReadOk = [PasteAtlasImeProbe]::GetHanCommitEvidence($Hwnd, [ref]$hanChars, [ref]$hanCount, [ref]$otherCount)
+            $afterCommit = Read-ImeCommitted $Hwnd
+            if ($afterCommit.Ok) {
+                $lastCommitted = ($afterCommit.Chars -gt 0 -and $afterCommit.NonAscii -gt 0)
+                $lastNonAscii = ($afterCommit.NonAscii -gt 0)
+            }
+            $roundCommitOk = ($afterComp.Ok -and $afterComp.Length -eq 0 -and $hanReadOk -and $hanChars -gt 0 -and $hanCount -eq $hanChars -and $otherCount -eq 0)
+            if (-not $roundCommitOk) {
+                if (-not ($afterComp.Ok -and $afterComp.Length -eq 0)) { $preeditVerified = $false }
+                continue
+            }
+            $commitCount++
+            $physicalObserved = $true
+            $samples[$index] = [PasteAtlasImeProbe]::CaptureSelectionSample($Hwnd, $index)
+        }
+
+        $preeditVerified = ($preeditVerified -and $attemptCount -eq 4)
+        $repeatStable = ($samples[0] -and $samples[1] -and $samples[2] -and $samples[3] -and
+            [PasteAtlasImeProbe]::SelectionSamplesEqual(0, 2) -and [PasteAtlasImeProbe]::SelectionSamplesEqual(1, 3))
+        $distinct = ($samples[0] -and $samples[1] -and -not [PasteAtlasImeProbe]::SelectionSamplesEqual(0, 1))
+        $passed = ($attemptCount -eq 4 -and $commitCount -eq 4 -and $preeditVerified -and $repeatStable -and $distinct)
+    } finally {
+        [PasteAtlasImeProbe]::ClearSelectionSamples()
+    }
+
+    return [pscustomobject]@{
+        Passed               = [bool]$passed
+        AttemptCount         = [int]$attemptCount
+        CommitCount          = [int]$commitCount
+        PhysicalCommitObserved = [bool]$physicalObserved
+        PreeditVerified      = [bool]$preeditVerified
+        RepeatStable         = [bool]$repeatStable
+        Distinct             = [bool]$distinct
+        Committed            = [bool]$lastCommitted
+        CommittedNonAscii    = [bool]$lastNonAscii
+    }
+}
+
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $script:imeGuestDeadlineUtc = [DateTime]::UtcNow.AddSeconds(90)
 $reportEvidence = [ordered]@{
@@ -445,6 +626,14 @@ $reportEvidence = [ordered]@{
     preeditIsolated            = $false
     candidate                  = $false
     candidateCount             = 0
+    candidateSource            = 'none'
+    immCandidateEnumerated     = $false
+    selectionAttemptCount      = 0
+    selectionCommitCount       = 0
+    physicalCommitObserved     = $false
+    selectionPreeditVerified   = $false
+    selectionRepeatStable      = $false
+    selectionDistinct          = $false
     committed                  = $false
     committedNonAscii          = $false
     restored                   = $false
@@ -573,9 +762,27 @@ try {
                     $finalCand = Read-ImeCandidates $edit
                     $reportEvidence['candidateCount'] = [Math]::Max(0, $finalCand.Count)
                     $reportEvidence['candidate'] = ($finalCand.Ok -and $finalCand.Count -gt 0 -and $finalCand.NonAscii -gt 0)
+                    $reportEvidence['immCandidateEnumerated'] = [bool]$reportEvidence['candidate']
+                    if ($reportEvidence['candidate']) { $reportEvidence['candidateSource'] = 'imm' }
+
+                    if (-not $reportEvidence['candidate'] -and $target.Tag -eq 'zh-CN' -and $reportEvidence['preeditIsolated']) {
+                        $keyProbe = Invoke-ImeKeySelectionProbe -Hwnd $edit -Target $target
+                        $reportEvidence['selectionAttemptCount'] = $keyProbe.AttemptCount
+                        $reportEvidence['selectionCommitCount'] = $keyProbe.CommitCount
+                        $reportEvidence['physicalCommitObserved'] = $keyProbe.PhysicalCommitObserved
+                        $reportEvidence['selectionPreeditVerified'] = $keyProbe.PreeditVerified
+                        $reportEvidence['selectionRepeatStable'] = $keyProbe.RepeatStable
+                        $reportEvidence['selectionDistinct'] = $keyProbe.Distinct
+                        $reportEvidence['committed'] = $keyProbe.Committed
+                        $reportEvidence['committedNonAscii'] = $keyProbe.CommittedNonAscii
+                        if ($keyProbe.Passed) {
+                            $reportEvidence['candidate'] = $true
+                            $reportEvidence['candidateSource'] = 'physical-selection'
+                        }
+                    }
                 }
 
-                if ($reportEvidence['candidate']) {
+                if ($reportEvidence['candidate'] -and $reportEvidence['candidateSource'] -eq 'imm') {
                     Assert-OwnImeFocus
                     $commitVk = [uint16]0x20
                     if ($target.Tag -eq 'ja-JP') { $commitVk = [uint16]0x0D }

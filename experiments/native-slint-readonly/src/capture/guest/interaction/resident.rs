@@ -14,26 +14,30 @@ use std::{
 
 #[derive(Default)]
 struct Flow {
-    active: bool,
+    active: Cell<bool>,
 }
 impl Flow {
-    fn activate(&mut self, focused: bool) -> bool {
-        if !focused || self.active {
-            return false;
+    fn observe(&self, event: &WinitEvent) {
+        if matches!(event, WinitEvent::Focused(false)) {
+            self.active.set(false);
         }
-        self.active = true;
-        true
     }
-    fn choose(&mut self, focused: bool) -> bool {
-        std::mem::take(&mut self.active) && focused
+
+    fn activate(&self, focused: bool) -> bool {
+        focused && !self.active.replace(true)
+    }
+
+    fn choose(&self, focused: bool) -> bool {
+        self.active.take() && focused
     }
 }
 
 struct Host {
     peer: Peer,
     clipboard: Resident,
-    flow: Flow,
+    flow: Rc<Flow>,
     callbacks: usize,
+    cancelled: usize,
     suppressed: usize,
 }
 
@@ -62,7 +66,8 @@ impl Host {
                 && IsWindowVisible(hwnd) != 0
         };
         if !self.flow.choose(active()) {
-            return Err("selection after focus loss".into());
+            self.cancelled += 1;
+            return Ok(());
         }
         let text = rt.block_on(selection::resolve(pool, key))?;
         if !active() {
@@ -156,8 +161,9 @@ pub(crate) fn run() -> Result<()> {
     let mut host = Host {
         peer,
         clipboard,
-        flow: Flow::default(),
+        flow: Rc::default(),
         callbacks: 0,
+        cancelled: 0,
         suppressed: 0,
     };
     eprintln!("HOST_STAGE capture");
@@ -213,7 +219,9 @@ pub(crate) fn run() -> Result<()> {
     }
     {
         let seen = rendered.clone();
+        let flow = host.borrow().flow.clone();
         panel.window().on_winit_window_event(move |_, event| {
+            flow.observe(event);
             if matches!(event, WinitEvent::RedrawRequested) && armed.replace(false) {
                 seen.set(true);
                 let _ = slint::quit_event_loop();
@@ -229,11 +237,17 @@ pub(crate) fn run() -> Result<()> {
     })?;
     let (mut wake, mut paste, mut unicode) = (Vec::new(), Vec::new(), 0);
     let mut last = Sample::Alpha;
-    for round in 0..30 {
+    for round in 0..=30 {
         if !target.focused() || panel.window().is_visible() {
             return Err("unexpected resident focus".into());
         }
-        panel.set_session(format!("Cycle {} / 30", round + 1).into());
+        if round == 30 {
+            eprintln!("HOST_STAGE recopy");
+            host.borrow_mut().copy(&rt, pool, last, true)?;
+            panel.set_session("Cancel after focus loss".into());
+        } else {
+            panel.set_session(format!("Cycle {} / 30", round + 1).into());
+        }
         rendered.set(false);
         let watchdog = Timer::default();
         watchdog.start(slint::TimerMode::SingleShot, Duration::from_secs(6), || {
@@ -249,6 +263,40 @@ pub(crate) fn run() -> Result<()> {
         }
         if !rendered.get() || unsafe { GetForegroundWindow() } != panel_handle(&panel)? {
             return Err("missing resident redraw".into());
+        }
+        if round == 30 {
+            eprintln!("HOST_STAGE cancellation");
+            use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+            let sequence = unsafe { GetClipboardSequenceNumber() };
+            let requests = host.borrow().peer.requests;
+            let other = GuestEditor::create()?;
+            other.activate()?;
+            let pump = Timer::default();
+            pump.start(
+                slint::TimerMode::SingleShot,
+                Duration::from_millis(250),
+                || {
+                    let _ = slint::quit_event_loop();
+                },
+            );
+            slint::run_event_loop_until_quit()?;
+            if !other.is_focused() || host.borrow().flow.active.get() {
+                return Err("lost focus did not cancel selection".into());
+            }
+            let hwnd = foreground_panel(&panel)?;
+            choose(&panel, 0)?;
+            if failure.borrow().is_some()
+                || host.borrow().cancelled != 1
+                || host.borrow().peer.requests != requests
+                || unsafe { GetForegroundWindow() } != hwnd
+                || sequence == 0
+                || unsafe { GetClipboardSequenceNumber() } != sequence
+            {
+                return Err("cancelled choice reached the editor".into());
+            }
+            other.close()?;
+            panel.hide()?;
+            break;
         }
         wake.push(millis(start));
         eprintln!("HOST_STAGE selection");
@@ -271,15 +319,18 @@ pub(crate) fn run() -> Result<()> {
     shortcut.close()?;
     NativeHotkey::start(|_, _| {})?.close()?;
     drop(panel);
-    let mut host = Rc::try_unwrap(host)
+    let host = Rc::try_unwrap(host)
         .map_err(|_| "resident still referenced")?
         .into_inner();
-    eprintln!("HOST_STAGE recopy");
-    host.copy(&rt, pool, last, true)?;
     host.clipboard.stop()?;
     host.peer.close()?;
     let totals:(i64,i64)=rt.block_on(sqlx::query_as("SELECT COUNT(*), SUM(CASE WHEN id IN ('m2-a','m2-unicode') THEN use_count ELSE 0 END) FROM clipboard_items").fetch_one(pool))?;
-    if totals != (10002, 3) || host.callbacks != 30 || host.suppressed != 30 || unicode != 15 {
+    if totals != (10002, 3)
+        || host.callbacks != 31
+        || host.cancelled != 1
+        || host.suppressed != 30
+        || unicode != 15
+    {
         return Err("resident counts incorrect".into());
     }
     rt.block_on(session.close());
@@ -291,7 +342,7 @@ pub(crate) fn run() -> Result<()> {
     profile.0.close()?;
     println!(
         "M2_HOST {}",
-        json!({"wakeMs":wake,"pasteMs":paste,"unicode":unicode,"callbacks":host.callbacks,"suppressed":host.suppressed,"rows":totals.0,"uses":totals.1,"reopened":true,"recopy":true,"released":true,"crossProcess":true})
+        json!({"wakeMs":wake,"pasteMs":paste,"unicode":unicode,"callbacks":host.callbacks,"cancelled":host.cancelled,"suppressed":host.suppressed,"rows":totals.0,"uses":totals.1,"reopened":true,"recopy":true,"released":true,"crossProcess":true})
     );
     Ok(())
 }
@@ -301,8 +352,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn returning_to_the_panel_does_not_revive_the_previous_target() {
+        let flow = Flow::default();
+        assert!(flow.activate(true));
+        flow.observe(&WinitEvent::Focused(false));
+        flow.observe(&WinitEvent::Focused(true));
+        assert!(!flow.choose(true));
+        assert!(flow.activate(true));
+        flow.observe(&WinitEvent::RedrawRequested);
+        assert!(flow.choose(true));
+    }
+
+    #[test]
     fn shortcut_and_selection_must_belong_to_one_focus_cycle() {
-        let mut flow = Flow::default();
+        let flow = Flow::default();
         assert!(!flow.choose(true));
         assert!(!flow.activate(false));
         assert!(flow.activate(true));

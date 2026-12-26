@@ -25,7 +25,7 @@ Only the GitHub-hosted Windows guest may use windows, input, or the clipboard. A
 ## Implementation and verification
 
 1. [ ] Add negative tests in guest_clipboard and guest_formats. Run cargo test --locked --manifest-path experiments/native-slint-readonly/Cargo.toml. Implement source classification, exact owner and sequence checks, and formatted fixtures. Re-run those tests.
-2. [ ] Connect guest_hotkey::NativeHotkey::start to the Slint event loop. Run 30 hidden cycles against a private editor child. Assert receipts, focus, document, writeback notifications, a subsequent external copy, stored use counts and unregister/restart.
+2. [ ] Connect guest_hotkey::NativeHotkey::start to the Slint event loop. Run 30 hidden cycles against a private editor child. Check one extra activation with an intervening foreground window and reject its stale selection. Assert receipts, focus, document, writeback notifications, a subsequent external copy, stored use counts and unregister/restart.
 3. [ ] Exercise HTML, bitmap and file paste in Edge and RTF in RichEdit. Verify installed IME composition, candidate and commit separately and retain an explicit unsupported result when unavailable. Run pure contract tests before Windows interaction.
-4. [ ] Test paired benchmark evidence rejection. Collect five fresh starts, ten warm starts and five minutes per host, plus FTS and process-tree data. Keep existing capture and installer recovery tests. Update candidate versions and both changelogs.
+4. [ ] Test paired benchmark evidence rejection. Collect five new processes, ten in-process window reopens and five minutes per host, plus FTS and process-tree data. Keep existing capture and installer recovery tests. Update candidate versions and both changelogs.
 5. [ ] Run independent review and offline tests. Verify the two workflows and artifacts against one feature commit. Recompute measurements, inspect screenshots, check the offline report and update the project note.

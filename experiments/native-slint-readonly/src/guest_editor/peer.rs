@@ -101,6 +101,7 @@ pub(crate) struct Peer {
     process: Child,
     replies: Receiver<String>,
     pub(crate) target: Target,
+    pub(crate) requests: usize,
 }
 
 impl Peer {
@@ -127,6 +128,7 @@ impl Peer {
         let mut peer = Self {
             process,
             replies,
+            requests: 0,
             target: Target {
                 root: 0,
                 edit: 0,
@@ -146,6 +148,7 @@ impl Peer {
     }
 
     pub(crate) fn request(&mut self, command: &str) -> Result<()> {
+        self.requests += 1;
         let pipe = self.process.stdin.as_mut().ok_or("peer closed")?;
         writeln!(pipe, "{command}")?;
         pipe.flush()?;

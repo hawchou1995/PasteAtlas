@@ -12,7 +12,7 @@ function Read-HostEvidence([string[]]$Lines) {
         }
         $out[$key]=$values
     }
-    $counts=@{unicode=15;callbacks=30;suppressed=30;rows=10002;uses=3}
+    $counts=@{unicode=15;callbacks=31;cancelled=1;suppressed=30;rows=10002;uses=3}
     foreach($key in $counts.Keys){
         if(($raw[$key] -isnot [long] -and $raw[$key] -isnot [int]) -or $raw[$key] -ne $counts[$key]){throw 'Bad resident count'}
         $out[$key]=$raw[$key]
@@ -22,6 +22,14 @@ function Read-HostEvidence([string[]]$Lines) {
         $out[$key]=$true
     }
     return $out
+}
+function Get-RichStage([bool]$Alive,[bool]$Owner,[bool]$Sequence,[bool]$Foreground,[bool]$Focused){
+    if(!$Alive){return 'rtf-alive'}
+    if(!$Owner){return 'rtf-owner'}
+    if(!$Sequence){return 'rtf-sequence'}
+    if(!$Foreground){return 'rtf-foreground'}
+    if(!$Focused){return 'rtf-focused'}
+    return 'rtf-paste'
 }
 function Test-RichResult([string]$Value,[bool]$Bold){
     return $Bold -and $Value.TrimEnd([char]13,[char]10) -ceq 'Paste3000 RTF 中文'
@@ -48,7 +56,7 @@ try {
     $out=$p.StandardOutput.ReadToEndAsync(); $err=$p.StandardError.ReadToEndAsync()
     if(!$p.WaitForExit(150000)){throw 'Resident deadline'}
     if($p.ExitCode -ne 0){
-        $last=@($err.Result.Split([char]10) | ForEach-Object {$_.Trim()} | Where-Object {$_ -cmatch '^HOST_STAGE (editor|capture|callback|selection|recopy)$'})
+        $last=@($err.Result.Split([char]10) | ForEach-Object {$_.Trim()} | Where-Object {$_ -cmatch '^HOST_STAGE (editor|capture|callback|selection|recopy|cancellation)$'})
         if($last.Count){$stage=$last[-1].Substring(11)}
         throw 'Resident rejected'
     }
@@ -61,19 +69,26 @@ try {
 using System;
 using System.Runtime.InteropServices;
 public static class RichProbe {
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr form);
+    [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr edit);
     [DllImport("user32.dll")] static extern IntPtr GetClipboardOwner();
-    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    public static bool Ready(IntPtr form,IntPtr edit,uint publisher,uint sequence){
+    public static bool OwnedBy(uint publisher) {
         uint owner;
-        return GetForegroundWindow()==form && GetFocus()==edit && GetWindowThreadProcessId(GetClipboardOwner(),out owner)!=0 && owner==publisher && sequence!=0 && GetClipboardSequenceNumber()==sequence;
+        return GetWindowThreadProcessId(GetClipboardOwner(),out owner)!=0 && owner==publisher;
+    }
+    public static void Activate(IntPtr form, IntPtr editor) {
+        SetForegroundWindow(form);
+        if(GetForegroundWindow()==form) SetFocus(editor);
     }
 }
 '@
     $form=[Windows.Forms.Form]::new()
     $form.Text='Paste3000 synthetic RTF'
+    $form.TopMost=$true
     $box=[Windows.Forms.RichTextBox]::new()
     $box.Dock='Fill'; $form.Controls.Add($box)
     $form.Show(); $form.Activate(); [void]$box.Focus()
@@ -82,10 +97,25 @@ public static class RichProbe {
     $line=$p.StandardOutput.ReadLineAsync()
     if(!$line.Wait(10000) -or $line.Result -cnotmatch '^PUBLISH_READY ([1-9][0-9]{0,9})$'){throw 'Missing RTF stamp'}
     $seq=[uint32]$Matches[1]
-    $stage='rtf-paste'
-    $form.Activate(); [void]$box.Focus(); [Windows.Forms.Application]::DoEvents()
-    if($p.HasExited -or ![RichProbe]::Ready($form.Handle,$box.Handle,$p.Id,$seq)){throw 'RTF context mismatch'}
-    $box.Paste()
+    $stage='rtf-probe'
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        [Windows.Forms.Application]::DoEvents()
+        $context=@{
+            Alive = !$p.HasExited
+            Owner = [RichProbe]::OwnedBy($p.Id)
+            Sequence = $seq -ne 0 -and [RichProbe]::GetClipboardSequenceNumber() -eq $seq
+            Foreground = [RichProbe]::GetForegroundWindow() -eq $form.Handle
+            Focused = [RichProbe]::GetFocus() -eq $box.Handle
+        }
+        $stage=Get-RichStage @context
+        if($stage -eq 'rtf-paste'){break}
+        if($stage -notin 'rtf-foreground','rtf-focused'){throw 'Publisher changed'}
+        [RichProbe]::Activate($form.Handle,$box.Handle)
+        Start-Sleep -Milliseconds 20
+    } while($timer.ElapsedMilliseconds -lt 3000)
+    if($stage -ne 'rtf-paste'){throw 'Rich target never gained focus'}
+    $box.Paste([Windows.Forms.DataFormats]::GetFormat([Windows.Forms.DataFormats]::Rtf))
     [Windows.Forms.Application]::DoEvents()
     $stage='rtf-readback'
     $box.Select(0,1)
@@ -94,7 +124,7 @@ public static class RichProbe {
     if(!$p.WaitForExit(10000) -or $p.ExitCode -ne 0){throw 'RTF publisher exit'}
     $result.rtfBold=$true
     $result|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $dir 'resident.json') -Encoding utf8NoBOM
-    'PASS 30 cross-process cycles, copy after suppression, rich RTF paste'
+    'PASS 30 cross-process cycles, cancelled focus switch, copy after suppression, rich RTF paste'
 } catch {
     @{stage=$stage}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $dir 'resident-failure.json') -Encoding utf8NoBOM
     throw "Resident acceptance failed at $stage"

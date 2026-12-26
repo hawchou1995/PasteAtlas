@@ -145,7 +145,14 @@ jobs:
           $result|ConvertTo-Json|Set-Content (Join-Path $dir 'language.json') -Encoding ASCII
       - name: Verify real IME composition, candidate and non-ASCII commit
         if: "!cancelled()"
-        run: pwsh -NoProfile -STA -File scripts/test-native-ime-guest.ps1
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -STA -File scripts/test-native-ime-guest.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Input method probe failed' }
+          $result = Get-Content -Raw -LiteralPath (Join-Path $env:RUNNER_TEMP 'paste3000-native-host-report/ime.json') | ConvertFrom-Json
+          $setup = Get-Content -Raw -LiteralPath (Join-Path $env:RUNNER_TEMP 'paste3000-native-host-report/language.json') | ConvertFrom-Json
+          if ($setup.restartNeeded -isnot [bool] -or $setup.restartNeeded) { throw 'Language pack requires a fresh Windows session' }
+          if ($result.status -cne 'pass') { throw 'Missing input method evidence' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -167,9 +174,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.96.0 --profile minimal
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g pnpm@10.33.1
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm build:icon
       - name: Build a standalone Tauri fixture without the product frontend
         shell: pwsh
         run: |
+          if (!(Test-Path -LiteralPath src-tauri/icons/icon.ico -PathType Leaf)) { throw 'Windows application icon missing' }
           New-Item -Path dist -ItemType Directory -Force | Out-Null
           Copy-Item experiments/host-benchmark/index.html dist/index.html
           cargo +1.96.0 build --locked --release --manifest-path src-tauri/Cargo.toml --example guest_pair --features guest-pair

@@ -35,9 +35,12 @@ def parse_sample(line, index):
     return item
 
 
-def validate_run(lines, before, after):
+def validate_run(lines, before, after, process_index):
+    require(type(process_index) is int and 1 <= process_index <= 5)
     require(len(lines) == 4 and lines[3] == 'PAIR_PASS' and before == after)
-    return [parse_sample(line, i) for i, line in enumerate(lines[:3])]
+    return [dict(parse_sample(line, i), processIndex=process_index,
+                 sampleKind='new-process' if i == 0 else 'window-reopen')
+            for i, line in enumerate(lines[:3])]
 
 
 def validate_series(series, host):
@@ -81,7 +84,8 @@ def measure(pid, host):
     return series
 
 
-def run_one(exe, directory, host, soak, expected):
+def run_one(exe, directory, host, process_index, expected):
+    soak = process_index == 5
     import psutil
     db = directory/'synthetic.sqlite3'
     require(hashlib.sha256(db.read_bytes()).digest() == expected)
@@ -110,7 +114,7 @@ def run_one(exe, directory, host, soak, expected):
             series = measure(process.pid, host)
         lines.append(messages.get(timeout=65).decode('ascii').strip())
         require(messages.get(timeout=20) == b'' and process.wait(timeout=20) == 0)
-        samples = validate_run(lines, expected, hashlib.sha256(db.read_bytes()).digest())
+        samples = validate_run(lines, expected, hashlib.sha256(db.read_bytes()).digest(), process_index)
         return samples, series
     finally:
         if process.poll() is None:
@@ -157,7 +161,7 @@ def main():
             for host in order:
                 stage = f'{host}-{cycle}'
                 print('Starting paired fixture', stage, flush=True)
-                samples, series = run_one(files[host], directory, host, cycle == 4, before)
+                samples, series = run_one(files[host], directory, host, cycle + 1, before)
                 data[host]['samples'].extend(samples)
                 if series:
                     data[host]['series'] = series
@@ -169,7 +173,7 @@ def main():
         raise RuntimeError(f'Paired guest failed at {stage} ({type(error).__name__})') from None
     finally:
         shutil.rmtree(directory)
-    print('PASS identical database, 5 cold and 10 warm starts, 150 FTS and 5 minutes per host')
+    print('PASS identical database, 5 new processes and 10 in-process window reopens, 150 FTS and 5 minutes per host')
 
 
 if __name__ == '__main__':
