@@ -3,6 +3,12 @@
 mod capture;
 #[cfg(windows)]
 mod guest_clipboard;
+#[cfg(windows)]
+mod guest_editor;
+#[cfg(windows)]
+mod guest_formats;
+#[cfg(windows)]
+mod guest_hotkey;
 mod reader;
 use paste3000_core::{history_query::{ClipboardGroupFilter,ClipboardItemQuery}, ClipboardItemSort,ClipboardKind};
 use reader::{DisplayRow, Reader};
@@ -237,6 +243,10 @@ fn main()->Result<(),Box<dyn Error>>{
         [mode] if mode=="--guest-capture" || mode=="--guest-capture-soak" => {
             capture::run(started, mode=="--guest-capture-soak")
         }
+        #[cfg(windows)]
+        [mode] if mode=="--guest-interaction" => capture::interact(),
+        #[cfg(windows)]
+        [mode] if mode=="--guest-existing" => capture::existing(started),
         _=>Err("expected one explicit guest mode; no path argument accepted".into()),
     }
 }

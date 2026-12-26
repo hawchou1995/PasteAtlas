@@ -2,6 +2,7 @@
 //! clipboard payload: the listener writes a fixed sample under its own HWND
 //! and accepts only that owned, sequence-matched `WM_CLIPBOARDUPDATE`.
 
+pub(crate) mod transfer;
 use std::{
     error::Error,
     panic::{catch_unwind, AssertUnwindSafe},
@@ -59,14 +60,16 @@ const IDLE_WAIT_MS: u32 = 1000;
 pub enum Sample {
     Alpha,
     Beta,
+    Unicode,
     Filtered,
 }
 
 impl Sample {
-    fn text(self) -> &'static str {
+    pub(crate) fn text(self) -> &'static str {
         match self {
             Self::Alpha => SAMPLE_ALPHA,
             Self::Beta => SAMPLE_BETA,
+            Self::Unicode => "Paste3000 signal 中文 🧭",
             Self::Filtered => SAMPLE_FILTERED,
         }
     }
@@ -596,20 +599,42 @@ fn handle_clipboard_update(shared: &Shared, hwnd: HWND, st: &mut State) {
 }
 
 fn write_synthetic(hwnd: HWND, text: &str) -> Result<u32, String> {
-    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    let bytes = wide
-        .len()
-        .checked_mul(2)
-        .ok_or_else(|| "synthetic text too large".to_string())?;
-    if bytes == 0 || bytes > MAX_CLIPBOARD_BYTES {
-        return Err("synthetic text exceeds clipboard bound".to_string());
+    let data = unicode_bytes(text);
+    if data.len() > MAX_CLIPBOARD_BYTES {
+        return Err("synthetic text exceeds clipboard bound".into());
     }
+    publish(hwnd, CF_UNICODETEXT_FORMAT, &data, None)
+}
 
+fn unicode_bytes(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+fn publish(hwnd: HWND, format: u32, data: &[u8], plain: Option<&str>) -> Result<u32, String> {
     open_clipboard_with_timeout(hwnd)?;
     let _open = ClipboardOpenGuard;
 
     if unsafe { EmptyClipboard() } == 0 {
         return Err("EmptyClipboard failed".to_string());
+    }
+    store_format(format, data)?;
+    if let Some(text) = plain {
+        store_format(CF_UNICODETEXT_FORMAT, &unicode_bytes(text))?;
+    }
+    drop(_open);
+    if unsafe { GetClipboardOwner() } != hwnd {
+        return Err("clipboard ownership lost at write completion".into());
+    }
+    Ok(unsafe { GetClipboardSequenceNumber() })
+}
+
+fn store_format(format: u32, data: &[u8]) -> Result<(), String> {
+    let bytes = data.len();
+    if format == 0 || !(1..=65536).contains(&bytes) {
+        return Err("invalid synthetic clipboard format or size".into());
     }
     let hglobal = unsafe { GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes) };
     if hglobal.is_null() {
@@ -625,17 +650,13 @@ fn write_synthetic(hwnd: HWND, text: &str) -> Result<u32, String> {
     }
     {
         let _lock = GlobalLockGuard { handle: hglobal };
-        unsafe { ptr::copy_nonoverlapping(wide.as_ptr(), locked as *mut u16, wide.len()) };
+        unsafe { ptr::copy_nonoverlapping(data.as_ptr(), locked.cast::<u8>(), bytes) };
     }
-    if unsafe { SetClipboardData(CF_UNICODETEXT_FORMAT, hglobal as HANDLE) }.is_null() {
+    if unsafe { SetClipboardData(format, hglobal as HANDLE) }.is_null() {
         return Err("SetClipboardData failed".to_string());
     }
     mem.disarm();
-    drop(_open);
-    if unsafe { GetClipboardOwner() } != hwnd {
-        return Err("clipboard ownership lost at write completion".into());
-    }
-    Ok(unsafe { GetClipboardSequenceNumber() })
+    Ok(())
 }
 
 fn read_owned_text(hwnd: HWND, expected_seq: u32, sample: Sample) -> Result<String, String> {
@@ -731,7 +752,12 @@ mod tests {
         assert_eq!(Sample::Alpha.text(), "Paste3000 signal alpha");
         assert_eq!(Sample::Beta.text(), "Paste3000 signal beta");
         assert_eq!(Sample::Filtered.text(), "   ");
-        for sample in [Sample::Alpha, Sample::Beta, Sample::Filtered] {
+        for sample in [
+            Sample::Alpha,
+            Sample::Beta,
+            Sample::Unicode,
+            Sample::Filtered,
+        ] {
             let bytes = (sample.text().encode_utf16().count() + 1) * 2;
             assert!(bytes <= MAX_CLIPBOARD_BYTES);
             let decoded = decode_whitelisted(sample, &terminated(sample.text()));

@@ -3,6 +3,14 @@ function Get-CaptureGuestReason([string]$StderrPath) {
     $tail=Get-Content -LiteralPath $StderrPath -Tail 12 -ErrorAction SilentlyContinue
     if (!$tail) { return 'unavailable' }
     switch -Regex ($tail -join [Environment]::NewLine) {
+        'existing fixture|existing history' { return 'existing-profile' }
+        'RegisterHotKey|WM_HOTKEY|SendInput|hotkey trigger' { return 'hotkey' }
+        'Slint activation|missing Slint HWND|pre-activation|did not hide' { return 'panel-focus' }
+        'Slint selection|selection row|selection ingest|captured row' { return 'selection' }
+        'IME composition|composition callback' { return 'composition' }
+        'format receiver|format target' { return 'format-transfer' }
+        'editor foreground|editor is not foreground' { return 'editor-focus' }
+        'pasted editor|selection range|refused paste|WM_PASTE' { return 'paste' }
         'AddClipboardFormatListener' { return 'listener-register' }
         'RemoveClipboardFormatListener|DestroyWindow|listener stopped|listener shutdown' { return 'listener-stop' }
         'timed out.*(WM_CLIPBOARDUPDATE|clipboard|listener)' { return 'listener-timeout' }

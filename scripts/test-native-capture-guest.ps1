@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Disposable GitHub-hosted Windows guest only.' }
 if (![Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'Interactive guest session required.' }
 . (Join-Path $PSScriptRoot 'native-capture-diagnostics.ps1')
+. (Join-Path $PSScriptRoot 'native-interaction-contract.ps1')
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @"
 using System;
@@ -55,13 +56,13 @@ function Assert-TreeClean([int]$rootId){
   foreach($m in $child.Modules){ if ($m.ModuleName -match 'WebView2Loader|EmbeddedBrowserWebView') { throw 'Unexpected WebView2 module' } }
  }
 }
-function Wait-Ready($proc,[string]$logPath){
+function Wait-Ready($proc,[string]$logPath,[string]$marker='^M2_SCREENSHOT_READY$'){
  $sw=[Diagnostics.Stopwatch]::StartNew()
  do {
   Start-Sleep -Milliseconds 100
   $proc.Refresh()
   if ($proc.HasExited) { throw 'Guest exited before screenshot ready' }
-  if ((Test-Path -LiteralPath $logPath) -and (Select-String -LiteralPath $logPath -Pattern '^M2_SCREENSHOT_READY$' -Quiet)) { return }
+  if ((Test-Path -LiteralPath $logPath) -and (Select-String -LiteralPath $logPath -Pattern $marker -Quiet)) { return }
  } while ($sw.Elapsed.TotalSeconds -lt 180)
  throw 'Guest screenshot ready timeout'
 }
@@ -114,11 +115,14 @@ function Assert-Screenshot($proc,[string]$pngPath){
  try {
   $g.CopyFromScreen($point.x,$point.y,0,0,$bmp.Size)
   $colors=[Collections.Generic.HashSet[int]]::new()
-  for($y=4;$y -lt $h;$y+=9){for($x=4;$x -lt $w;$x+=9){[void]$colors.Add($bmp.GetPixel($x,$y).ToArgb())}}
-  if($colors.Count -lt 8){throw 'Blank or unpopulated native screenshot'}
+  $editorShot=[IO.Path]::GetFileName($pngPath) -eq 'editor.png'
+  $step=if($editorShot){2}else{9}
+  for($y=4;$y -lt $h;$y+=$step){for($x=4;$x -lt $w;$x+=$step){[void]$colors.Add($bmp.GetPixel($x,$y).ToArgb())}}
+  # A stock EDIT can use monochrome system glyphs. Its exact text was checked by Win32.
+  if($colors.Count -lt 2 -or (!$editorShot -and $colors.Count -lt 8)){throw 'Blank or unpopulated native screenshot'}
   $bmp.Save($pngPath,[Drawing.Imaging.ImageFormat]::Png)
  } finally { $g.Dispose(); $bmp.Dispose() }
- return [ordered]@{clientWidth=$w;clientHeight=$h;clientX=$point.x;clientY=$point.y;workArea=@($mi.rcWork.left,$mi.rcWork.top,$mi.rcWork.right,$mi.rcWork.bottom);workAreaContainsClient=$true;foregroundVerified=$true;clientOnly=$true;pixelColors=$colors.Count;path='capture.png'}
+ return [ordered]@{clientWidth=$w;clientHeight=$h;clientX=$point.x;clientY=$point.y;workArea=@($mi.rcWork.left,$mi.rcWork.top,$mi.rcWork.right,$mi.rcWork.bottom);workAreaContainsClient=$true;foregroundVerified=$true;clientOnly=$true;pixelColors=$colors.Count;path=[IO.Path]::GetFileName($pngPath)}
 }
 function Measure-Soak($proc){
  $sw=[Diagnostics.Stopwatch]::StartNew()
@@ -185,6 +189,23 @@ $started=[Collections.Generic.List[object]]::new()
 $samples=[Collections.Generic.List[object]]::new()
 $stage='init'
 try {
+ $log=Join-Path $logs 'editor.out'
+ $err=Join-Path $logs 'editor.err'
+ $stage='interaction-start'
+ $p=Start-Process -FilePath $exePath -ArgumentList '--guest-interaction' -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError $err
+ $started.Add($p)
+ $stage='interaction-ready'
+ Wait-Ready $p $log '^M2_EDITOR_READY$'
+ $stage='interaction-screenshot'
+ $editorShot=Assert-Screenshot $p (Join-Path $logs 'editor.png')
+ Assert-TreeClean ([int]$p.Id)
+ $stage='interaction-exit'
+ if (!$p.WaitForExit(20000)) { throw 'Interaction exit timeout' }
+ if ($p.ExitCode -ne 0) { throw 'Interaction nonzero exit' }
+ $stage='interaction-contract'
+ $interaction=Read-Interaction @(Get-Content -LiteralPath $log)
+ $interaction.screenshot=$editorShot
+ Write-Output 'M2_INTERACTION_OK cycles=30 existing=15 formats=4'
  for($i=1;$i -le 5;$i++){
   $soak=($i -eq 5)
   $mode=if($soak){'--guest-capture-soak'}else{'--guest-capture'}
@@ -216,9 +237,11 @@ try {
  $stage='report'
  if ($samples.Count -ne 15) { throw 'Total sample count mismatch' }
  Move-Item -LiteralPath (Join-Path $logs 'capture.png') -Destination (Join-Path $out 'capture.png')
+ Move-Item -LiteralPath (Join-Path $logs 'editor.png') -Destination (Join-Path $out 'editor.png')
  $report=[ordered]@{
   syntheticOnly=$true
-  scope='Rust-generated clipboard capture in isolated guest; script validates protocol markers, process trees, resources and client screenshot only.'
+  scope='Guest-only synthetic capture, Slint activation, native EDIT and structured format receiver.'
+  interaction=$interaction
   pass=$true;processes=5;samples=$samples.ToArray()
   sampleContract='round 0/1/2; readyMs,firstFrameMs,ftsMs[10]; events=3,refreshes=3,inserted=2,dedup=1,filtered=1'
   resource=$resource;screenshot=$shot
@@ -228,7 +251,7 @@ try {
  Write-Output "M2_CAPTURE_PASS processes=5 samples=$($samples.Count) soakSec=$($resource.elapsedSec) soakSamples=$($resource.sampleCount) peakPrivateBytes=$($resource.privateBytesPeak) cpuSecondsDelta=$($resource.cpuSecondsDelta) screenshotColors=$($shot.pixelColors)"
 } catch {
  $failure=$_
- $exitCode=if ($started.Count -eq $i -and $p.HasExited) { $p.ExitCode }
+ $exitCode=if ($null -ne $p -and $p.HasExited) { $p.ExitCode }
  Write-CaptureFailure (Join-Path $out 'failure.json') $stage $samples.Count $failure $err $exitCode
  throw 'Native capture guest validation failed. See M2_CAPTURE_FAIL and failure.json.'
 } finally {

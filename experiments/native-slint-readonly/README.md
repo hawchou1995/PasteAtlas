@@ -36,6 +36,33 @@ If capture fails, the job stays failed. The failure artifact contains only
 exit code and number of validated samples. Raw stdout, stderr, paths and
 partial screenshots stay on the runner.
 
+## M2 — hotkey and test editor
+
+Run the native workflow on the candidate branch. The capture harness starts
+`--guest-interaction` before sampling the original capture modes. Five new
+`--guest-existing` children inherit the fresh fixture folder as their working
+directory. Each opens the 10,000-item database read-only three times. The
+parent has no open pool while children run and compares the closed file bytes
+after each child. Their first timings start at Rust main. The next two start
+at reopen. Normal and extra-path CLI invocations cannot select a user profile.
+
+On the same isolated desktop, one native EDIT and one Slint panel have
+separate top-level windows in the same test process. A fixed Ctrl+Shift+F8
+chord is delivered via SendInput only from the foreground test editor.
+WM_HOTKEY receipt, visible focused panel, Slint pointer selection, saved ID,
+content hash, editor focus restoration and WM_PASTE replacement with intact
+prefix and suffix are checked 30 times. Wake timing starts before the synthetic
+chord and ends after redraw and foreground checks. Paste timing includes
+selection, lookup, restoration and readback. The first cycle also probes
+stale sequences, wrong focus and synthetic IME composition messages.
+The context flag does not establish actual typing with an installed IME.
+
+A dedicated WM_PASTE handler validates four additional system clipboard
+formats (CF_HTML, RTF, CF_DIB and CF_HDROP). HTML and RTF plain fallbacks go
+through the real EDIT as well. This checks transport and parsing of known
+samples. Rendering by other applications and cross-process paste remain open.
+Only sanitized metrics and test-window client screenshots leave the runner.
+
 ## Measurement limits
 
 The Windows workflow runs five new processes, each with two in-process

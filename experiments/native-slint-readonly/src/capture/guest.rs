@@ -15,6 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod interaction;
+pub(crate) use interaction::{existing, interact};
+
 slint::slint! {
     #[edition = "1.19"]
     import { VerticalBox, HorizontalBox } from "std-widgets.slint";
@@ -29,6 +32,8 @@ slint::slint! {
         in property <string> session;
         in property <string> status;
         in property <string> current;
+        callback choose(string);
+        out property <length> first-row-y: list.absolute-position.y + 30px;
         VerticalBox {
             padding: 18px;
             spacing: 10px;
@@ -39,16 +44,17 @@ slint::slint! {
             Text { text: "Synthetic text only   /   Isolated Windows guest"; font-size: 13px; color: #b5c5ca; }
             Rectangle { height: 1px; background: #445256; }
             Text { text: root.status; color: #f2f1e9; font-size: 15px; font-weight: 600; }
-            Rectangle {
+            list := Rectangle {
                 vertical-stretch: 1;
                 for row[i] in root.rows : Rectangle {
                     y: i * 65px;
                     height: 60px;
                     background: #1b2226;
                     border-radius: 2px;
-                    Rectangle { width: 3px; background: root.current == row.key ? #f1cd52 : #425357; }
+                    Rectangle { x: 0; width: 3px; height: parent.height; background: root.current == row.key ? #f1cd52 : #425357; }
                     Text { x: 14px; y: 8px; width: parent.width - 24px; text: row.summary; color: #f2f1e9; font-size: 16px; overflow: elide; }
                     Text { x: 14px; y: 32px; width: parent.width - 24px; text: row.detail; color: #b5c5ca; font-size: 12px; overflow: elide; }
+                    TouchArea { clicked => { root.choose(row.key); } }
                 }
             }
             Text { text: root.activity; color: #f1cd52; font-size: 14px; }

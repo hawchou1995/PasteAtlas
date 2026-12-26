@@ -3247,7 +3247,7 @@ dependencies = [
 
 [[package]]
 name = "paste3000-core"
-version = "0.6.0-alpha.18"
+version = "0.6.0-alpha.19"
 dependencies = [
  "blake3",
  "chrono",
@@ -3261,7 +3261,7 @@ dependencies = [
 
 [[package]]
 name = "paste3000-native-readonly"
-version = "0.6.0-alpha.18"
+version = "0.6.0-alpha.19"
 dependencies = [
  "chrono",
  "paste3000-core",

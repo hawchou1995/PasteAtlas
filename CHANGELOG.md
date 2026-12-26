@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.19] - Candidate
+
+- Exercise global hotkey activation, focus restoration and exact Unicode paste into a dedicated Windows guest editor. Verify synthetic HTML, RTF, bitmap and file transfers and measure startup with an existing history. Tauri remains the default host.
+
 ## [0.6.0-alpha.18] - Candidate
 
 - Share capture insertion and duplicate handling with the default Tauri host. The opt-in Slint lab exercises synthetic Windows clipboard notifications, list refresh and restart on a private guest fixture. No production native capture or paste is enabled.

@@ -1,6 +1,7 @@
 //! Synthetic-only capture boundary. No application paths or external payload arguments.
 mod guest;
-pub(crate) use guest::run;
+mod selection;
+pub(crate) use guest::{existing, interact, run};
 
 use crate::reader::{self, Page};
 use chrono::Utc;

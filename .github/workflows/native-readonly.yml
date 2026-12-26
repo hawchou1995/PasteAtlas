@@ -1,7 +1,7 @@
 name: Paste3000 native Slint guest
 on:
   push:
-    branches: [feat/paste3000-native-alpha.18]
+    branches: [feat/paste3000-native-alpha.19]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,10 +35,12 @@ jobs:
           $exe=Resolve-Path experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
           & $exe --guest-contract
           if ($LASTEXITCODE -ne 0) { throw 'Native readonly fixture contract failed' }
-          foreach ($mode in @('--guest-contract','--guest-ui','--guest-capture','--guest-capture-soak')) {
+          foreach ($mode in @('--guest-contract','--guest-ui','--guest-capture','--guest-capture-soak','--guest-existing','--guest-interaction')) {
             $rejected=Start-Process -FilePath $exe.Path -ArgumentList @($mode,'production.db') -Wait -PassThru -WindowStyle Hidden
             if ($rejected.ExitCode -eq 0) { throw 'Unexpected external path accepted' }
           }
+          $external=Start-Process -FilePath $exe.Path -ArgumentList '--guest-existing' -Wait -PassThru -WindowStyle Hidden
+          if ($external.ExitCode -eq 0) { throw 'Existing history accepted an uncontrolled working directory' }
       - name: Isolated actual Slint UI screenshot contract
         shell: pwsh
         run: ./scripts/test-native-readonly-guest.ps1 -Exe experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
@@ -50,8 +52,10 @@ jobs:
           if-no-files-found: error
       - name: Check redacted capture failure diagnostics
         shell: pwsh
-        run: ./scripts/test-native-capture-diagnostics.ps1
-      - name: M2 synthetic Win32 events, restart, first frame, 10k FTS and five-minute process tree
+        run: |
+          ./scripts/test-native-capture-diagnostics.ps1
+          ./scripts/test-native-interaction-contract.ps1
+      - name: M2 activation, paste, existing history, capture and five-minute process tree
         id: capture
         shell: pwsh
         run: ./scripts/test-native-capture-guest.ps1 -Exe experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
@@ -60,6 +64,7 @@ jobs:
           name: Paste3000-native-capture-report
           path: |
             ${{ runner.temp }}/paste3000-native-capture-report/capture.png
+            ${{ runner.temp }}/paste3000-native-capture-report/editor.png
             ${{ runner.temp }}/paste3000-native-capture-report/capture.json
           if-no-files-found: error
       - name: Preserve only the redacted M2 failure summary
