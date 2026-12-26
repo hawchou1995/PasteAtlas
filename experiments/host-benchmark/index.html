@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Paste3000</title>
+<style>
+*{box-sizing:border-box}body{margin:18px;background:#111619;color:#f2f1e9;font:15px/1.35 'Segoe UI',sans-serif}header{display:flex;align-items:center;justify-content:space-between}strong{font-size:23px}small{display:block;color:#b5c5ca;font-size:13px;margin:8px 0}hr{border:0;border-top:1px solid #445256}article{height:60px;background:#1b2226;border-left:3px solid #425357;padding:7px 12px;margin:5px 0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}article small{margin:3px 0}span,footer{color:#f1cd52;font-size:13px}footer{margin-top:16px}
+</style></head>
+<body><header><strong>Paste3000</strong><span></span></header><small>Synthetic text only   /   Isolated Windows guest</small><hr><p>10,000 fixture items</p><main></main><footer>Listening for notifications</footer><small>Shared SQLite history   /   Tauri preview</small>
+<script>
+const {index,rows}=window.__PAIR;
+if (rows.length === 2 && rows.every(s=>typeof s==='string' && s.length>0)) {
+    document.querySelector('span').textContent='Session '+(index+1)+' / 3';
+    const main=document.querySelector('main');
+    for(const summary of rows){
+        const article=document.createElement('article');
+        article.textContent=summary;
+        const label=document.createElement('small');
+        label.textContent='Synthetic history';
+        article.append(label);
+        main.append(article);
+    }
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        if(document.visibilityState==='visible' && [...main.children].every((node,i)=>node.firstChild.data===rows[i] && node.clientHeight>0 && node.clientWidth>0)) document.title='PAIR_DRAWN_'+index;
+    }));
+}
+</script></body></html>

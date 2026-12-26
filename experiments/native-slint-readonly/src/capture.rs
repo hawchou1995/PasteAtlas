@@ -1,7 +1,28 @@
 //! Synthetic-only capture boundary. No application paths or external payload arguments.
 mod guest;
 mod selection;
-pub(crate) use guest::{existing, interact, run};
+pub(crate) use guest::{existing, interact, paired, resident, run};
+
+pub(crate) fn seed_pair() -> Result<()> {
+    reader::require_guest()?;
+    let root = PathBuf::from(std::env::var_os("RUNNER_TEMP").ok_or("missing runner temp")?);
+    if !root.is_absolute() {
+        return Err("invalid runner temp".into());
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let profile = rt.block_on(Profile::create(&root))?;
+    selection::existing_file(&root, profile.0.path())?;
+    let path = profile.0.keep();
+    println!(
+        "PAIR_FIXTURE {}",
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .ok_or("fixture name")?
+    );
+    Ok(())
+}
 
 use crate::reader::{self, Page};
 use chrono::Utc;

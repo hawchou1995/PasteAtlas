@@ -1,0 +1,176 @@
+"""Run sequential, read-only Slint and Tauri fixture windows on one Windows VM."""
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import queue
+import random
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+
+def require(condition):
+    if not condition:
+        raise ValueError('paired guest contract violation')
+
+
+def duration(value):
+    return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 120_000
+
+
+def parse_sample(line, index):
+    require(line.startswith('PAIR_SAMPLE '))
+    item = json.loads(line[12:])
+    require(isinstance(item, dict) and set(item) == {'round', 'readyMs', 'firstFrameMs', 'ftsMs'})
+    require(type(item['round']) is int and item['round'] == index)
+    require(duration(item['readyMs']) and duration(item['firstFrameMs']))
+    require(item['readyMs'] <= item['firstFrameMs'])
+    fts = item['ftsMs']
+    require(isinstance(fts, list) and len(fts) == 10 and all(map(duration, fts)))
+    return item
+
+
+def validate_run(lines, before, after):
+    require(len(lines) == 4 and lines[3] == 'PAIR_PASS' and before == after)
+    return [parse_sample(line, i) for i, line in enumerate(lines[:3])]
+
+
+def validate_series(series, host):
+    require(len(series) >= 60 and series[0]['seconds'] < 3 and series[-1]['seconds'] >= 300)
+    for item in series:
+        require(item['privateBytes'] > 0 and item['workingBytes'] > 0 and item['processes'] >= 1)
+        require(0 <= item['webviews'] < item['processes'])
+        require((item['webviews'] > 0) == (host == 'tauri'))
+    for a, b in zip(series, series[1:]):
+        require(0 < b['seconds']-a['seconds'] < 15 and b['cpuSeconds'] >= a['cpuSeconds'])
+
+
+def measure(pid, host):
+    import psutil
+    root = psutil.Process(pid)
+    start = time.monotonic()
+    series, totals = [], {}
+    for i in range(61):
+        time.sleep(max(0, start+5*i-time.monotonic()))
+        private = working = count = webviews = 0
+        require(root.is_running())
+        for process in [root, *root.children(recursive=True)]:
+            try:
+                with process.oneshot():
+                    name = process.name().lower()
+                    memory = process.memory_info()
+                    cpu = process.cpu_times()
+                    identity = (process.pid, process.create_time())
+            except psutil.NoSuchProcess:
+                if process == root:
+                    raise
+                continue
+            totals[identity] = max(totals.get(identity, 0), cpu.user + cpu.system)
+            private += memory.private
+            working += memory.rss
+            count += 1
+            webviews += int(name in ('msedgewebview2.exe', 'webviewhost.exe', 'msedge.exe', 'chrome.exe'))
+        series.append(dict(seconds=time.monotonic()-start, privateBytes=private, workingBytes=working,
+                           processes=count, webviews=webviews, cpuSeconds=sum(totals.values())))
+    validate_series(series, host)
+    return series
+
+
+def run_one(exe, directory, host, soak, expected):
+    import psutil
+    db = directory/'synthetic.sqlite3'
+    require(hashlib.sha256(db.read_bytes()).digest() == expected)
+    mode = '--guest-pair-soak' if soak else '--guest-pair'
+    lines, series = [], []
+    process = subprocess.Popen([exe, mode], cwd=directory, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               creationflags=subprocess.CREATE_NO_WINDOW)
+    messages = queue.Queue(6)
+
+    def receive():
+        for _ in range(5):
+            data = process.stdout.readline(4096)
+            messages.put(data)
+            if not data:
+                break
+
+    thread = threading.Thread(target=receive, daemon=True)
+    thread.start()
+    try:
+        for index in range(3):
+            line = messages.get(timeout=90).decode('ascii').strip()
+            parse_sample(line, index)
+            lines.append(line)
+        if soak:
+            series = measure(process.pid, host)
+        lines.append(messages.get(timeout=65).decode('ascii').strip())
+        require(messages.get(timeout=20) == b'' and process.wait(timeout=20) == 0)
+        samples = validate_run(lines, expected, hashlib.sha256(db.read_bytes()).digest())
+        return samples, series
+    finally:
+        if process.poll() is None:
+            try:
+                for child in psutil.Process(process.pid).children(recursive=True):
+                    try:
+                        child.kill()
+                    except psutil.NoSuchProcess:
+                        continue
+            finally:
+                process.kill()
+                process.wait(10)
+        thread.join(3)
+        process.stdout.close()
+
+
+def main():
+    require(sys.platform == 'win32' and os.environ.get('GITHUB_ACTIONS') == 'true'
+            and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
+            and os.environ.get('RUNNER_OS') == 'Windows' and len(sys.argv) == 3)
+    root = Path(os.environ['RUNNER_TEMP'])
+    require(root.is_absolute() and root.is_dir())
+    root = root.resolve(strict=True)
+    files = {host: Path(exe).resolve(strict=True) for host, exe in zip(('slint', 'tauri'), sys.argv[1:])}
+    require(files['slint'].name == 'paste3000-native-readonly.exe' and files['tauri'].name == 'guest_pair.exe')
+    data = {host: dict(samples=[], series=[], executableBytes=exe.stat().st_size) for host, exe in files.items()}
+    result = dict(hosts=data, order=[], unchanged=False, sha=os.environ['GITHUB_SHA'])
+    out = root/'paste3000-paired-report'
+    out.mkdir(exist_ok=True)
+    seed = subprocess.run([files['slint'], '--guest-pair-seed'], capture_output=True, timeout=90, check=True)
+    match = re.fullmatch(rb'PAIR_FIXTURE (paste3000-m2-[A-Za-z0-9]{6})\r?\n', seed.stdout)
+    require(match)
+    directory = root/match[1].decode('ascii')
+    require(directory.resolve(strict=True) == directory and directory.parent == root)
+    db = directory/'synthetic.sqlite3'
+    require(db.resolve(strict=True) == db and db.is_file())
+    before = hashlib.sha256(db.read_bytes()).digest()
+    stage = 'seed'
+    try:
+        for cycle in range(5):
+            order = list(files)
+            random.SystemRandom().shuffle(order)
+            result['order'].append(order)
+            for host in order:
+                stage = f'{host}-{cycle}'
+                print('Starting paired fixture', stage, flush=True)
+                samples, series = run_one(files[host], directory, host, cycle == 4, before)
+                data[host]['samples'].extend(samples)
+                if series:
+                    data[host]['series'] = series
+        require(all(len(item['samples']) == 15 and item['series'] for item in data.values()))
+        result['unchanged'] = True
+        (out/'pair.json').write_text(json.dumps(result, allow_nan=False), encoding='utf-8')
+    except Exception as error:
+        (out/'failure.json').write_text(json.dumps({'stage': stage, 'error': type(error).__name__}), encoding='utf-8')
+        raise RuntimeError(f'Paired guest failed at {stage} ({type(error).__name__})') from None
+    finally:
+        shutil.rmtree(directory)
+    print('PASS identical database, 5 cold and 10 warm starts, 150 FTS and 5 minutes per host')
+
+
+if __name__ == '__main__':
+    main()

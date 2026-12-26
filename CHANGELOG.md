@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.20] - Candidate
+
+- Route resident global hotkeys to Slint and verify cross-process focus, exact paste and self-write suppression in the Windows guest. Add rich target checks, installed IME evidence and a paired Tauri/WebView2 benchmark. The shipped Tauri entry point is unchanged.
+
 ## [0.6.0-alpha.19] - Candidate
 
 - Exercise global hotkey activation, focus restoration and exact Unicode paste into a dedicated Windows guest editor. Verify synthetic HTML, RTF, bitmap and file transfers and measure startup with an existing history. Tauri remains the default host.

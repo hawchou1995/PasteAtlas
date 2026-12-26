@@ -1,6 +1,7 @@
 #![cfg(windows)]
 //! Guest-only native EDIT paste target. Clipboard writes belong to the caller.
 
+pub(crate) mod peer;
 use std::{cell::Cell, error::Error, ptr, time::Duration};
 
 use windows_sys::Win32::UI::{
@@ -209,6 +210,16 @@ impl GuestEditor {
         self.check_clipboard_context(sequence)?;
         self.check_no_composition()?;
 
+        self.select_replacement()?;
+        self.check_no_composition()?;
+        self.check_clipboard_context(sequence)?;
+        unsafe { SendMessageW(self.edit, WM_PASTE, 0, 0) };
+        self.check_clipboard_context(sequence)?;
+        self.verify_replacement(expected)
+    }
+
+    fn select_replacement(&self) -> Result<()> {
+        self.check_no_composition()?;
         let (start, end) = selection_range(self.inserted_utf16_units.get());
         unsafe {
             SendMessageW(self.edit, EM_SETSEL, start, end as LPARAM);
@@ -227,11 +238,10 @@ impl GuestEditor {
             return Err("editor selection range mismatch before WM_PASTE".into());
         }
 
-        self.check_no_composition()?;
-        self.check_clipboard_context(sequence)?;
-        unsafe { SendMessageW(self.edit, WM_PASTE, 0, 0) };
+        Ok(())
+    }
 
-        self.check_clipboard_context(sequence)?;
+    fn verify_replacement(&self, expected: &str) -> Result<()> {
         let actual = read_text(self.edit)?;
         if !matches_document(&actual, expected) {
             return Err(
@@ -400,6 +410,22 @@ fn matches_document(actual: &str, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_delivery_needs_the_original_focus_and_clipboard() {
+        let target = peer::Target {
+            root: 10,
+            edit: 11,
+            pid: 12,
+        };
+        assert!(target.accepts(10, 11, 12, (20, 22), (20, 22)));
+        assert!(!target.accepts(13, 11, 12, (20, 22), (20, 22)));
+        assert!(!target.accepts(10, 11, 13, (20, 22), (20, 22)));
+        assert!(!target.accepts(10, 15, 12, (20, 22), (20, 22)));
+        assert!(!target.accepts(10, 11, 12, (20, 22), (21, 22)));
+        assert!(!target.accepts(10, 11, 12, (20, 22), (20, 23)));
+        assert!(!target.accepts(10, 11, 12, (0, 0), (0, 0)));
+    }
 
     #[test]
     fn owner_and_sequence_must_match_exactly() {

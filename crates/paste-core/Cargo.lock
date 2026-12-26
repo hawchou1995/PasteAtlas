@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "paste3000-core"
-version = "0.6.0-alpha.19"
+version = "0.6.0-alpha.20"
 dependencies = [
  "blake3",
  "chrono",

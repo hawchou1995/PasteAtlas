@@ -1,12 +1,12 @@
 name: Paste3000 native Slint guest
 on:
   push:
-    branches: [feat/paste3000-native-alpha.19]
+    branches: [feat/paste3000-native-alpha.20]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  native-readonly:
+  native-build:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -29,13 +29,29 @@ jobs:
       - name: Test synthetic storage and listener guards without clipboard access
         run: cargo +1.96.0 test --locked --release --manifest-path experiments/native-slint-readonly/Cargo.toml
       - run: cargo +1.96.0 build --locked --release --manifest-path experiments/native-slint-readonly/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paste3000-native-guest-exe
+          path: experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
+          if-no-files-found: error
+          retention-days: 1
+  native-readonly:
+    needs: native-build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Paste3000-native-guest-exe
+          path: experiments/native-slint-readonly/target/release
       - name: Readonly shared query fixture contract
         shell: pwsh
         run: |
           $exe=Resolve-Path experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
           & $exe --guest-contract
           if ($LASTEXITCODE -ne 0) { throw 'Native readonly fixture contract failed' }
-          foreach ($mode in @('--guest-contract','--guest-ui','--guest-capture','--guest-capture-soak','--guest-existing','--guest-interaction')) {
+          foreach ($mode in @('--guest-contract','--guest-ui','--guest-capture','--guest-capture-soak','--guest-existing','--guest-interaction','--guest-resident','--guest-editor-child','--guest-pair-seed','--guest-pair','--guest-pair-soak','--guest-publish-html','--guest-publish-rtf','--guest-publish-image','--guest-publish-file')) {
             $rejected=Start-Process -FilePath $exe.Path -ArgumentList @($mode,'production.db') -Wait -PassThru -WindowStyle Hidden
             if ($rejected.ExitCode -eq 0) { throw 'Unexpected external path accepted' }
           }
@@ -73,4 +89,120 @@ jobs:
         with:
           name: Paste3000-native-capture-failure
           path: ${{ runner.temp }}/paste3000-native-capture-report/failure.json
+          if-no-files-found: error
+  native-host:
+    needs: native-build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Paste3000-native-guest-exe
+          path: experiments/native-slint-readonly/target/release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check host, browser and IME evidence rejection
+        shell: pwsh
+        run: |
+          ./scripts/test-native-host-contract.ps1
+          ./scripts/test-native-ime-contract.ps1
+          python -B scripts/test-native-browser-contract.py
+      - name: Resident callbacks, child EDIT receipts and real RichEdit formatting
+        run: pwsh -NoProfile -STA -File scripts/test-native-host-guest.ps1 -Exe experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
+      - name: Native formats into a separate Microsoft Edge process
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.56.0
+          if ($LASTEXITCODE -ne 0) { throw 'Guest Playwright installation failed' }
+          python -B scripts/test-native-browser-guest.py experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
+      - name: Try Microsoft Pinyin on disposable Windows only
+        if: "!cancelled()"
+        shell: powershell
+        run: |
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Disposable Windows guest required' }
+          $capability='Language.Basic~~~zh-CN~0.0.1.0'
+          $result=@{available=$false;languageAdded=$false;restartNeeded=$false}
+          try {
+            if ((Get-WindowsCapability -Online -Name $capability -ErrorAction Stop).State -ne 'Installed') {
+              $install=Add-WindowsCapability -Online -Name $capability -ErrorAction Stop
+              $result.restartNeeded=[bool]$install.RestartNeeded
+            }
+            $result.available=(Get-WindowsCapability -Online -Name $capability -ErrorAction Stop).State -eq 'Installed'
+          } catch { Write-Host 'Windows language capability unavailable in this guest' }
+          try {
+            $languages=Get-WinUserLanguageList -ErrorAction Stop
+            if ('zh-CN' -notin $languages.LanguageTag) {
+              $null=$languages.Add('zh-CN')
+              Set-WinUserLanguageList $languages -Force -ErrorAction Stop
+            }
+            $result.languageAdded='zh-CN' -in (Get-WinUserLanguageList -ErrorAction Stop).LanguageTag
+          } catch { Write-Host 'Language list provisioning unavailable' }
+          $dir=Join-Path $env:RUNNER_TEMP 'paste3000-native-host-report'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $result|ConvertTo-Json|Set-Content (Join-Path $dir 'language.json') -Encoding ASCII
+      - name: Verify real IME composition, candidate and non-ASCII commit
+        if: "!cancelled()"
+        run: pwsh -NoProfile -STA -File scripts/test-native-ime-guest.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Paste3000-native-host-report
+          path: |
+            ${{ runner.temp }}/paste3000-native-host-report/resident.json
+            ${{ runner.temp }}/paste3000-native-host-report/resident-failure.json
+            ${{ runner.temp }}/paste3000-native-host-report/browser.png
+            ${{ runner.temp }}/paste3000-native-host-report/browser.json
+            ${{ runner.temp }}/paste3000-native-host-report/language.json
+            ${{ runner.temp }}/paste3000-native-host-report/ime.json
+          if-no-files-found: error
+  webview-build:
+    runs-on: windows-latest
+    timeout-minutes: 70
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Build a standalone Tauri fixture without the product frontend
+        shell: pwsh
+        run: |
+          New-Item -Path dist -ItemType Directory -Force | Out-Null
+          Copy-Item experiments/host-benchmark/index.html dist/index.html
+          cargo +1.96.0 build --locked --release --manifest-path src-tauri/Cargo.toml --example guest_pair --features guest-pair
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paste3000-webview-guest-exe
+          path: src-tauri/target/release/examples/guest_pair.exe
+          if-no-files-found: error
+          retention-days: 1
+  paired-guest:
+    needs: [native-build, webview-build]
+    runs-on: windows-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Paste3000-native-guest-exe
+          path: experiments/native-slint-readonly/target/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: Paste3000-webview-guest-exe
+          path: src-tauri/target/release/examples
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B scripts/test-native-pair-contract.py
+      - run: python -m pip install --disable-pip-version-check psutil==7.0.0
+      - name: Randomized paired startup, five minutes per host and identical closed database
+        run: python -B scripts/native_pair.py experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe src-tauri/target/release/examples/guest_pair.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Paste3000-paired-report
+          path: ${{ runner.temp }}/paste3000-paired-report/*.json
           if-no-files-found: error

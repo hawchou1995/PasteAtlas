@@ -16,7 +16,7 @@ use std::{
 };
 
 mod interaction;
-pub(crate) use interaction::{existing, interact};
+pub(crate) use interaction::{existing, interact, resident::run as resident};
 
 slint::slint! {
     #[edition = "1.19"]
@@ -33,6 +33,7 @@ slint::slint! {
         in property <string> status;
         in property <string> current;
         callback choose(string);
+        callback wake();
         out property <length> first-row-y: list.absolute-position.y + 30px;
         VerticalBox {
             padding: 18px;
@@ -103,6 +104,50 @@ fn measure_fts(pool: &SqlitePool, rt: &crate::Runtime) -> Result<Vec<f64>> {
             Ok(ms)
         })
         .collect()
+}
+
+pub(crate) fn paired(started: Instant) -> Result<()> {
+    let soak = crate::bench::guard()?;
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select()?;
+    for index in 0..3 {
+        let start = if index == 0 { started } else { Instant::now() };
+        let round = crate::bench::Round::open(index, start)?;
+        let panel = CapturePanel::new()?;
+        let entries = round
+            .rows
+            .iter()
+            .map(|s| Entry {
+                summary: s.as_str().into(),
+                detail: "Synthetic history".into(),
+                key: "".into(),
+            })
+            .collect::<Vec<_>>();
+        panel.set_rows(ModelRc::new(VecModel::from(entries)));
+        panel.set_session(format!("Session {} / 3", index + 1).into());
+        panel.set_status("10,000 fixture items".into());
+        panel.set_activity("Listening for notifications".into());
+        first_draw(&panel)?;
+        round.drawn()?;
+        if index == 2 {
+            Timer::single_shot(
+                if soak {
+                    Duration::from_secs(330)
+                } else {
+                    Duration::from_millis(500)
+                },
+                || {
+                    let _ = slint::quit_event_loop();
+                },
+            );
+            slint::run_event_loop_until_quit()?;
+        }
+        panel.hide()?;
+    }
+    println!("PAIR_PASS");
+    Ok(())
 }
 
 fn millis(start: Instant) -> f64 {

@@ -13,10 +13,10 @@ pub(crate) enum Format {
 
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 
-const HTML_FRAGMENT: &str = "<p>Paste3000 HTML 片段 &amp; marker</p>";
+const HTML_FRAGMENT: &str = "<p><strong>Paste3000 HTML 片段 &amp; marker</strong></p>";
 const RTF_SAMPLE: &str =
-    "{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fnil Segoe UI;}}\\pard Paste3000 RTF \\u20013 ?\\u25991 ?\\par}";
-const RTF_MARKER: &str = "\\pard Paste3000 RTF \\u20013 ?\\u25991 ?\\par";
+    "{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fnil Segoe UI;}}\\pard\\b Paste3000 RTF \\u20013 ?\\u25991 ?\\b0\\par}";
+const RTF_MARKER: &str = "\\pard\\b Paste3000 RTF \\u20013 ?\\u25991 ?\\b0\\par";
 
 const DIB_SIZE: usize = 40 + 16;
 // Bottom-up 2x2 24-bit BGR rows, each padded from 6 to 8 bytes with zero.
@@ -292,6 +292,14 @@ mod tests {
     }
 
     const ALL: [Format; 4] = [Format::Html, Format::Rtf, Format::Image, Format::File];
+
+    #[test]
+    fn formatted_targets_can_distinguish_the_plain_fallback() {
+        let html = String::from_utf8(payload(Format::Html, path())).unwrap();
+        assert!(html.contains("<strong>Paste3000 HTML 片段 &amp; marker</strong>"));
+        let rtf = String::from_utf8(payload(Format::Rtf, path())).unwrap();
+        assert!(rtf.contains(r"\b Paste3000 RTF"));
+    }
 
     #[test]
     fn fixed_samples_roundtrip_and_non_file_ignores_path() {

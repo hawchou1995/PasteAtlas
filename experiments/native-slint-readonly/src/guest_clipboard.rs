@@ -1,7 +1,11 @@
-//! Guest-only synthetic clipboard event lab. It never reads an existing
-//! clipboard payload: the listener writes a fixed sample under its own HWND
-//! and accepts only that owned, sequence-matched `WM_CLIPBOARDUPDATE`.
+//! The guest reads only fixed samples after matching ownership and sequence.
+//! Resident mode also observes a spawned editor, with no pending read request.
 
+pub(crate) mod resident;
+use resident::Notification;
+pub(crate) use resident::{publish_fixture, source_copy};
+#[cfg(test)]
+use resident::{OriginGate, Update};
 pub(crate) mod transfer;
 use std::{
     error::Error,
@@ -86,6 +90,7 @@ impl Shared {
     fn new() -> Self {
         Self {
             state: Mutex::new(State {
+                observer: None,
                 pending: None,
                 next_id: 0,
                 ready: false,
@@ -100,6 +105,7 @@ impl Shared {
 }
 
 struct State {
+    observer: Option<std::sync::mpsc::SyncSender<Notification>>,
     pending: Option<Request>,
     next_id: u64,
     ready: bool,
@@ -568,6 +574,14 @@ fn handle_capture_request(shared: &Shared, hwnd: HWND, id: u64) {
 }
 
 fn handle_clipboard_update(shared: &Shared, hwnd: HWND, st: &mut State) {
+    if let Some(sink) = &st.observer {
+        // Never read a payload on the message thread. Delivery can race the
+        // return from CloseClipboard, so classify on the consuming thread.
+        if sink.try_send(Notification::current()).is_err() {
+            st.error = Some("resident notification channel unavailable".into());
+        }
+        return;
+    }
     let Some(req) = st.pending.as_mut() else {
         return;
     };
@@ -660,7 +674,7 @@ fn store_format(format: u32, data: &[u8]) -> Result<(), String> {
 }
 
 fn read_owned_text(hwnd: HWND, expected_seq: u32, sample: Sample) -> Result<String, String> {
-    open_clipboard_with_timeout(hwnd)?;
+    open_clipboard_with_timeout(ptr::null_mut())?;
     let _open = ClipboardOpenGuard;
 
     let owner = unsafe { GetClipboardOwner() };
@@ -745,6 +759,36 @@ mod tests {
 
     fn terminated(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    #[test]
+    fn resident_updates_reject_unknown_sources_and_replays() {
+        let mut gate = OriginGate::new(101, 7).unwrap();
+        assert_eq!(gate.observe(101, 8, 50), None);
+        assert_eq!(gate.observe(102, 7, 50), None);
+        assert_eq!(gate.observe(101, 7, 0), None);
+        assert_eq!(gate.observe(101, 7, 50), Some(Update::Copy(50)));
+        assert_eq!(gate.observe(101, 7, 50), None);
+        assert!(OriginGate::new(101, 0).is_err());
+        assert!(OriginGate::new(0, 7).is_err());
+    }
+
+    #[test]
+    fn writeback_is_one_exact_sequence_and_does_not_hide_the_next_copy() {
+        let mut gate = OriginGate::new(101, 7).unwrap();
+        gate.written(200, 80);
+        assert_eq!(gate.observe(200, 9, 79), None);
+        assert_eq!(gate.observe(201, 9, 80), None);
+        assert_eq!(gate.observe(200, 9, 80), None);
+        assert_eq!(
+            gate.observe(200, std::process::id(), 80),
+            Some(Update::Suppressed(80))
+        );
+        assert_eq!(gate.observe(200, 9, 80), None);
+        assert_eq!(gate.observe(101, 7, 81), Some(Update::Copy(81)));
+        gate.written(200, 82);
+        assert_eq!(gate.observe(101, 7, 83), Some(Update::Copy(83)));
+        assert_eq!(gate.observe(200, 9, 82), None);
     }
 
     #[test]

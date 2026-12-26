@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "PasteAtlas"
-version = "0.6.0-alpha.19"
+version = "0.6.0-alpha.20"
 dependencies = [
  "anyhow",
  "argon2",
@@ -56,6 +56,7 @@ dependencies = [
  "windows 0.52.0",
  "windows-registry",
  "windows-result 0.4.1",
+ "windows-sys 0.61.2",
  "zeroize",
  "zip",
 ]
@@ -3643,7 +3644,7 @@ dependencies = [
 
 [[package]]
 name = "paste3000-core"
-version = "0.6.0-alpha.19"
+version = "0.6.0-alpha.20"
 dependencies = [
  "blake3",
  "chrono",

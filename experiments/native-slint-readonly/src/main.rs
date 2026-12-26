@@ -9,6 +9,9 @@ mod guest_editor;
 mod guest_formats;
 #[cfg(windows)]
 mod guest_hotkey;
+#[cfg(windows)]
+#[path = "../../host-benchmark/bench.rs"]
+mod bench;
 mod reader;
 use paste3000_core::{history_query::{ClipboardGroupFilter,ClipboardItemQuery}, ClipboardItemSort,ClipboardKind};
 use reader::{DisplayRow, Reader};
@@ -247,6 +250,26 @@ fn main()->Result<(),Box<dyn Error>>{
         [mode] if mode=="--guest-interaction" => capture::interact(),
         #[cfg(windows)]
         [mode] if mode=="--guest-existing" => capture::existing(started),
+        #[cfg(windows)]
+        [mode] if mode=="--guest-resident" => capture::resident(),
+        #[cfg(windows)]
+        [mode] if mode=="--guest-pair-seed" => capture::seed_pair(),
+        #[cfg(windows)]
+        [mode] if mode=="--guest-pair" || mode=="--guest-pair-soak" => capture::paired(started),
+        #[cfg(windows)]
+        [mode] if mode=="--guest-editor-child" => guest_editor::peer::run(),
+        #[cfg(windows)]
+        [mode] if mode.starts_with("--guest-publish-") => {
+            use guest_formats::Format;
+            let format = match mode.as_str() {
+                "--guest-publish-html" => Format::Html,
+                "--guest-publish-rtf" => Format::Rtf,
+                "--guest-publish-image" => Format::Image,
+                "--guest-publish-file" => Format::File,
+                _ => return Err("unexpected synthetic format".into()),
+            };
+            guest_clipboard::publish_fixture(format)
+        }
         _=>Err("expected one explicit guest mode; no path argument accepted".into()),
     }
 }

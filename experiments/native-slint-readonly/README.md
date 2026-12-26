@@ -60,8 +60,36 @@ The context flag does not establish actual typing with an installed IME.
 A dedicated WM_PASTE handler validates four additional system clipboard
 formats (CF_HTML, RTF, CF_DIB and CF_HDROP). HTML and RTF plain fallbacks go
 through the real EDIT as well. This checks transport and parsing of known
-samples. Rendering by other applications and cross-process paste remain open.
+samples. The resident test below adds separate cross-process and rendering checks.
 Only sanitized metrics and test-window client screenshots leave the runner.
+
+## M2 resident lab (alpha.20)
+
+In the disposable Windows workflow, --guest-resident starts one private EDIT
+child and records its top-level HWND, control and PID. The fixed chord reaches
+a dedicated RegisterHotKey thread. Only its Slint callback opens the panel.
+The harness initiates the chord and dispatches a row click after a redraw.
+The selection callback validates the row, restores child focus, waits for the
+OS writeback notification and sends WM_PASTE directly to the verified EDIT.
+Each of 30 receipts checks the complete document. Copying the last value from
+the external editor again must increment use_count even after 30 suppressed
+writes. No arbitrary editor or clipboard payload is accepted.
+
+The guest-only publishers hand fixed fixtures to Edge (HTML style, image
+pixels, file bytes) and RichEdit (RTF text and bold selection). These checks
+exercise real receivers separately from the Slint selection loop. The IME
+probe reports its own status. Only observed preedit, candidate, commit and
+restoration qualify, and a missing engine is recorded separately.
+
+The paired-guest job runs two standalone release builds on the same VM in
+randomized order. Both show two summaries via the same read-only 10k fixture,
+notification registration and FTS code. Each has five fresh starts and ten
+in-process reopens. Slint ends first-frame timing after winit redraw, WebView2
+after a two-animation-frame layout signal. The final populated window is
+visible for five minutes per host. CPU deltas cover sampled process identities.
+Working sets include shared pages. These are isolated UI costs, separate from
+resident interaction and the full Tauri installer tests. Production profiles,
+OCR, sync, plugins and third-party account access are outside this benchmark.
 
 ## Measurement limits
 

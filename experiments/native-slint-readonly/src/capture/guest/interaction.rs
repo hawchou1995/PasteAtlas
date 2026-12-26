@@ -34,6 +34,8 @@ use windows_sys::Win32::{
     },
 };
 
+pub(super) mod resident;
+
 fn runtime() -> Result<Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -114,7 +116,7 @@ fn measure_existing(profile: &Profile) -> Result<()> {
     Ok(())
 }
 
-fn foreground_panel(panel: &CapturePanel) -> Result<HWND> {
+fn panel_handle(panel: &CapturePanel) -> Result<HWND> {
     let hwnd = panel
         .window()
         .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
@@ -123,6 +125,11 @@ fn foreground_panel(panel: &CapturePanel) -> Result<HWND> {
         })
         .flatten()
         .ok_or("missing Slint HWND")?;
+    Ok(hwnd)
+}
+
+fn foreground_panel(panel: &CapturePanel) -> Result<HWND> {
+    let hwnd = panel_handle(panel)?;
     unsafe {
         SetForegroundWindow(hwnd);
         if IsWindowVisible(hwnd) == 0

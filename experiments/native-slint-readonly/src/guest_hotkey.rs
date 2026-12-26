@@ -5,7 +5,10 @@
 
 use std::{
     error::Error,
-    ptr, thread,
+    panic::{catch_unwind, AssertUnwindSafe},
+    ptr,
+    sync::mpsc,
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
@@ -18,8 +21,8 @@ use windows_sys::Win32::{
             MOD_NOREPEAT, MOD_SHIFT, VK_CONTROL, VK_F8, VK_SHIFT,
         },
         WindowsAndMessaging::{
-            GetAncestor, GetForegroundWindow, GetWindowThreadProcessId, PeekMessageW, GA_ROOT, MSG,
-            PM_NOREMOVE, PM_REMOVE, WM_HOTKEY,
+            GetAncestor, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, PeekMessageW,
+            PostThreadMessageW, GA_ROOT, MSG, PM_NOREMOVE, PM_REMOVE, WM_HOTKEY, WM_QUIT,
         },
     },
 };
@@ -103,6 +106,53 @@ fn hotkey_message_matches(
     }
     let lparam = lparam as u32;
     (lparam & 0xFFFF) == modifiers && (lparam >> 16) == vk
+}
+
+fn foreground_hotkey_target(foreground: usize, root: usize, pid: u32) -> Option<(usize, u32)> {
+    (foreground != 0 && root != 0 && pid != 0).then_some((root, pid))
+}
+
+fn chord_target_matches(
+    pid: u32,
+    hwnd_root: usize,
+    foreground_root: usize,
+    foreground_pid: u32,
+) -> bool {
+    pid != 0
+        && hwnd_root != 0
+        && foreground_root != 0
+        && hwnd_root == foreground_root
+        && foreground_pid == pid
+}
+
+fn inject_chord() -> Result<(), Box<dyn Error>> {
+    let inputs = key_inputs(&CHORD);
+    let sent = unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        )
+    };
+    if sent != inputs.len() as u32 {
+        let code = unsafe { GetLastError() };
+        if sent > 0 {
+            let release = key_inputs(&RELEASE_CHORD);
+            unsafe {
+                SendInput(
+                    release.len() as u32,
+                    release.as_ptr(),
+                    std::mem::size_of::<INPUT>() as i32,
+                );
+            }
+        }
+        return Err(format!(
+            "SendInput injected {sent}/{} fixed hotkey events: {code}",
+            inputs.len()
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn stroke_flags(up: bool) -> KEYBD_EVENT_FLAGS {
@@ -190,32 +240,7 @@ impl GuestHotkey {
             return Err("stale WM_HOTKEY before trigger".into());
         }
 
-        let inputs = key_inputs(&CHORD);
-        let sent = unsafe {
-            SendInput(
-                inputs.len() as u32,
-                inputs.as_ptr(),
-                std::mem::size_of::<INPUT>() as i32,
-            )
-        };
-        if sent != inputs.len() as u32 {
-            let code = unsafe { GetLastError() };
-            if sent > 0 {
-                let release = key_inputs(&RELEASE_CHORD);
-                unsafe {
-                    SendInput(
-                        release.len() as u32,
-                        release.as_ptr(),
-                        std::mem::size_of::<INPUT>() as i32,
-                    );
-                }
-            }
-            return Err(format!(
-                "SendInput injected {sent}/{} fixed hotkey events: {code}",
-                inputs.len()
-            )
-            .into());
-        }
+        inject_chord()?;
 
         wait_for_hotkey()
     }
@@ -240,6 +265,156 @@ impl Drop for GuestHotkey {
     fn drop(&mut self) {
         let _ = self.unregister();
     }
+}
+
+/// Resident fixed hotkey; construct only through [`NativeHotkey::start`].
+pub(crate) struct NativeHotkey {
+    thread_id: u32,
+    handle: Option<JoinHandle<Result<(), String>>>,
+}
+
+impl NativeHotkey {
+    pub fn start(callback: impl Fn(usize, u32) + Send + 'static) -> Result<Self, Box<dyn Error>> {
+        crate::reader::require_guest()?;
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let handle = thread::Builder::new()
+            .name("paste3000-native-hotkey".into())
+            .spawn(move || hotkey_loop(callback, ready_tx))?;
+        match ready_rx.recv() {
+            Ok(Ok(thread_id)) => Ok(Self {
+                thread_id,
+                handle: Some(handle),
+            }),
+            Ok(Err(message)) => {
+                let _ = handle.join();
+                Err(message.into())
+            }
+            Err(_) => {
+                let _ = handle.join();
+                Err("native hotkey thread exited before reporting readiness".into())
+            }
+        }
+    }
+
+    pub fn close(mut self) -> Result<(), Box<dyn Error>> {
+        self.shutdown()
+    }
+
+    fn shutdown(&mut self) -> Result<(), Box<dyn Error>> {
+        crate::reader::require_guest()?;
+        let Some(handle) = self.handle.take() else {
+            return Ok(());
+        };
+        let thread_id = std::mem::replace(&mut self.thread_id, 0);
+        if unsafe { PostThreadMessageW(thread_id, WM_QUIT, 0, 0) } == 0 && !handle.is_finished() {
+            return Err("hotkey shutdown message failed".into());
+        }
+        match handle.join() {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(message)) => Err(message.into()),
+            Err(_) => Err("native hotkey thread panicked".into()),
+        }
+    }
+}
+
+impl Drop for NativeHotkey {
+    fn drop(&mut self) {
+        let _ = self.shutdown();
+    }
+}
+
+fn hotkey_loop(
+    callback: impl Fn(usize, u32) + Send + 'static,
+    ready: mpsc::Sender<Result<u32, String>>,
+) -> Result<(), String> {
+    if let Err(error) = crate::reader::require_guest() {
+        let _ = ready.send(Err(error.to_string()));
+        return Ok(());
+    }
+    let mut msg: MSG = unsafe { std::mem::zeroed() };
+    let _ = unsafe { PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_NOREMOVE) };
+    if unsafe { RegisterHotKey(ptr::null_mut(), HOTKEY_ID, REGISTER_MODIFIERS, HOTKEY_VK) } == 0 {
+        let code = unsafe { GetLastError() };
+        let _ = ready.send(Err(format!("RegisterHotKey failed: {code}")));
+        return Ok(());
+    }
+    let thread_id = unsafe { GetCurrentThreadId() };
+    if ready.send(Ok(thread_id)).is_err() {
+        let _ = unsafe { UnregisterHotKey(ptr::null_mut(), HOTKEY_ID) };
+        return Ok(());
+    }
+    let loop_result = loop {
+        let got = unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
+        if got == 0 {
+            break Ok(());
+        }
+        if got == -1 {
+            let code = unsafe { GetLastError() };
+            break Err(format!("GetMessageW failed: {code}"));
+        }
+        if !hotkey_message_matches(
+            msg.message,
+            msg.wParam,
+            msg.lParam,
+            HOTKEY_ID,
+            MESSAGE_MODIFIERS,
+            HOTKEY_VK,
+        ) {
+            continue;
+        }
+        let foreground = unsafe { GetForegroundWindow() };
+        let root = if foreground.is_null() {
+            ptr::null_mut()
+        } else {
+            unsafe { GetAncestor(foreground, GA_ROOT) }
+        };
+        let mut pid = 0u32;
+        if !root.is_null() {
+            let _ = unsafe { GetWindowThreadProcessId(root, &mut pid) };
+        }
+        if let Some((hwnd, pid)) = foreground_hotkey_target(foreground as usize, root as usize, pid)
+        {
+            if catch_unwind(AssertUnwindSafe(|| callback(hwnd, pid))).is_err() {
+                break Err("hotkey callback panicked".into());
+            }
+        }
+    };
+    if unsafe { UnregisterHotKey(ptr::null_mut(), HOTKEY_ID) } == 0 {
+        let code = unsafe { GetLastError() };
+        return Err(format!("UnregisterHotKey failed: {code}"));
+    }
+    loop_result
+}
+
+pub(crate) fn send_chord(hwnd: HWND, pid: u32) -> Result<(), Box<dyn Error>> {
+    crate::reader::require_guest()?;
+    let foreground = unsafe { GetForegroundWindow() };
+    let foreground_root = if foreground.is_null() {
+        ptr::null_mut()
+    } else {
+        unsafe { GetAncestor(foreground, GA_ROOT) }
+    };
+    let hwnd_root = if hwnd.is_null() {
+        ptr::null_mut()
+    } else {
+        unsafe { GetAncestor(hwnd, GA_ROOT) }
+    };
+    let mut foreground_pid = 0u32;
+    if !foreground_root.is_null() {
+        let _ = unsafe { GetWindowThreadProcessId(foreground_root, &mut foreground_pid) };
+    }
+    if !chord_target_matches(
+        pid,
+        hwnd_root as usize,
+        foreground_root as usize,
+        foreground_pid,
+    ) {
+        return Err(
+            "synthetic chord refused: foreground top-level window is not the supplied editor process"
+                .into(),
+        );
+    }
+    inject_chord()
 }
 
 fn wait_for_hotkey() -> Result<(), Box<dyn Error>> {
@@ -433,5 +608,28 @@ mod tests {
         assert!(same_registration_thread(7, 7));
         assert!(!same_registration_thread(7, 8));
         assert!(!same_registration_thread(0, 0));
+    }
+
+    #[test]
+    fn native_hotkey_rejects_missing_foreground_window_or_pid() {
+        assert_eq!(
+            foreground_hotkey_target(0x10, 0x10, 4242),
+            Some((0x10, 4242))
+        );
+        assert_eq!(foreground_hotkey_target(0, 0x10, 4242), None);
+        assert_eq!(foreground_hotkey_target(0x10, 0, 4242), None);
+        assert_eq!(foreground_hotkey_target(0x10, 0x10, 0), None);
+        assert_eq!(foreground_hotkey_target(0, 0, 0), None);
+    }
+
+    #[test]
+    fn send_chord_requires_matching_foreground_process_and_root() {
+        assert!(chord_target_matches(4242, 0x100, 0x100, 4242));
+        assert!(!chord_target_matches(0, 0x100, 0x100, 0));
+        assert!(!chord_target_matches(0, 0x100, 0x100, 4242));
+        assert!(!chord_target_matches(4242, 0, 0x100, 4242));
+        assert!(!chord_target_matches(4242, 0x100, 0, 4242));
+        assert!(!chord_target_matches(4242, 0x100, 0x200, 4242));
+        assert!(!chord_target_matches(4242, 0x100, 0x100, 1111));
     }
 }
