@@ -69,23 +69,40 @@ def validate_run(lines, before, after, process_index):
             for i, line in enumerate(lines[:3])]
 
 
+def validate_point(item, host, index, previous):
+    if not (item['privateBytes'] > 0 and item['workingBytes'] > 0):
+        raise PairFailure(f'series-{index}-memory')
+    if not 0 <= item['webviews'] < item['processes']:
+        raise PairFailure(f'series-{index}-processes')
+    if (item['webviews'] > 0) != (host == 'tauri'):
+        raise PairFailure(f'series-{index}-browser')
+    if previous is not None:
+        if not 0 < item['seconds'] - previous['seconds'] < 15:
+            raise PairFailure(f'series-{index}-interval')
+        if not item['cpuSeconds'] >= previous['cpuSeconds']:
+            raise PairFailure(f'series-{index}-cpu')
+
+
 def validate_series(series, host):
-    require(len(series) >= 60 and series[0]['seconds'] < 3 and series[-1]['seconds'] >= 300)
-    for item in series:
-        require(item['privateBytes'] > 0 and item['workingBytes'] > 0 and item['processes'] >= 1)
-        require(0 <= item['webviews'] < item['processes'])
-        require((item['webviews'] > 0) == (host == 'tauri'))
-    for a, b in zip(series, series[1:]):
-        require(0 < b['seconds']-a['seconds'] < 15 and b['cpuSeconds'] >= a['cpuSeconds'])
+    if len(series) != 61 or not 0 <= series[0]['seconds'] < 3:
+        raise PairFailure('series-start')
+    if not series[-1]['seconds'] - series[0]['seconds'] >= 300:
+        raise PairFailure('series-span')
+    for index, item in enumerate(series):
+        validate_point(item, host, index, series[index-1] if index else None)
 
 
 def measure(pid, host):
     import psutil
     root = psutil.Process(pid)
-    start = time.monotonic()
+    # On this Windows Python 3.12 guest use QPC, and anchor the five minutes
+    # to the first completed snapshot, including time spent walking the tree.
+    start = time.perf_counter()
     series, totals = [], {}
     for i in range(61):
-        time.sleep(max(0, start+5*i-time.monotonic()))
+        if i:
+            deadline = start + series[0]['seconds'] + 5*i
+            time.sleep(max(0, deadline - time.perf_counter()))
         private = working = count = webviews = 0
         require(root.is_running())
         for process in [root, *root.children(recursive=True)]:
@@ -104,8 +121,10 @@ def measure(pid, host):
             working += memory.rss
             count += 1
             webviews += int(name in ('msedgewebview2.exe', 'webviewhost.exe', 'msedge.exe', 'chrome.exe'))
-        series.append(dict(seconds=time.monotonic()-start, privateBytes=private, workingBytes=working,
-                           processes=count, webviews=webviews, cpuSeconds=sum(totals.values())))
+        point = dict(seconds=time.perf_counter()-start, privateBytes=private, workingBytes=working,
+                     processes=count, webviews=webviews, cpuSeconds=sum(totals.values()))
+        validate_point(point, host, i, series[-1] if series else None)
+        series.append(point)
     validate_series(series, host)
     return series
 

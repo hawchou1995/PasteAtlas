@@ -46,6 +46,43 @@ class Contract(unittest.TestCase):
             pair.validate_series(points,'tauri')
         pair.validate_series([dict(row,webviews=1) for row in points],'tauri')
 
+    def test_five_minutes_means_elapsed_since_the_first_snapshot(self):
+        points = [dict(seconds=5*i, privateBytes=1, workingBytes=1, processes=2,
+                       webviews=1, cpuSeconds=0) for i in range(61)]
+        points[0]['seconds'] = 0.125
+        with self.assertRaisesRegex(pair.PairFailure, '^series-span$'):
+            pair.validate_series(points, 'tauri')
+        points[-1]['seconds'] = 300.125
+        pair.validate_series(points, 'tauri')
+        for key, val, why in [('privateBytes',0,'memory'), ('workingBytes',0,'memory'),
+                              ('webviews',0,'browser'), ('webviews',2,'processes'),
+                              ('seconds',4,'interval'), ('cpuSeconds',-1,'cpu')]:
+            bad = points.copy()
+            bad[2] = dict(bad[2], **{key:val})
+            with self.assertRaisesRegex(pair.PairFailure, '^series-2-'+why+'$'):
+                pair.validate_series(bad, 'tauri')
+
+    def test_sampling_deadlines_include_the_initial_collection_cost(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import contextlib
+        clock = [80.0]
+        process = SimpleNamespace(pid=7, create_time=lambda:1, name=lambda:'fixture.exe',
+                                  children=lambda recursive:[], is_running=lambda:True,
+                                  oneshot=contextlib.nullcontext,
+                                  cpu_times=lambda:SimpleNamespace(user=0, system=1))
+        def snapshot():
+            clock[0] += 0.125 if clock[0] == 80.0 else 0.001
+            return SimpleNamespace(private=7, rss=5)
+        process.memory_info = snapshot
+        fake = SimpleNamespace(perf_counter=lambda:clock[0], monotonic=lambda:clock[0],
+                               sleep=lambda delay:clock.__setitem__(0,clock[0]+delay))
+        with patch.dict('sys.modules', psutil=SimpleNamespace(Process=lambda pid:process)), \
+                patch.object(pair,'time',fake):
+            series = pair.measure(7,'slint')
+        self.assertEqual(len(series),61)
+        self.assertGreaterEqual(series[-1]['seconds']-series[0]['seconds'],300)
+
     def test_one_new_process_then_two_window_reopens_per_cycle(self):
         lines=['PAIR_SAMPLE '+json.dumps(self.sample(i)) for i in range(3)]+['PAIR_PASS']
         samples=pair.validate_run(lines,b'a',b'a',process_index=4)
