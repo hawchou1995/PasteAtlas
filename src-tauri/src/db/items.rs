@@ -1,5 +1,4 @@
 use anyhow::Context;
-use blake3::Hasher;
 use chrono::Utc;
 use sqlx::{Executor, QueryBuilder, Sqlite, SqlitePool};
 
@@ -10,44 +9,44 @@ use crate::db::models::{ClipboardGroupFilter, ClipboardItemSort};
 use paste3000_core::history_metadata;
 use paste3000_core::history_query::PreparedHistoryQuery;
 use paste3000_core::history_read::{count_history_list, fetch_history_list_page, find_history_list_item};
+use paste3000_core::history_write;
+pub use paste3000_core::history_write::{content_hash, UpsertResult};
 
 const SELECT_ITEM: &str = "SELECT id, kind, sub_kind, group_id, source_app_id, content, \
      content_hash, search_text, summary, file_types, size, width, height, use_count, is_favorite, is_pinned, \
      is_sensitive, platform, note, created_at, updated_at FROM clipboard_items";
 
-/// 入库去重的结果：`id` 为生效行的主键（命中时是已有行，未命中时是新插入行），
-/// `deduplicated` 表示是否命中了已有内容（命中则只 `use_count + 1` 未插入新行）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpsertResult {
-    pub id: String,
-    pub deduplicated: bool,
-}
-
-/// 计算去重指纹：`blake3("<kind>:<content>")`。
-/// 加 `kind` 前缀，避免 text 与 files 恰好同串内容被误判为重复。
-/// text 直接哈希内容串即可；image/files 的 `content` 是落盘引用/路径，
-/// 调用方持有原始字节时可改为对原始内容字节哈希后写入 `content_hash`。
-pub fn content_hash(kind: ClipboardKind, content: &str) -> String {
-    let mut hasher = Hasher::new();
-    hasher.update(kind_tag(kind).as_bytes());
-    hasher.update(b":");
-    hasher.update(content.as_bytes());
-    hasher.finalize().to_hex().to_string()
-}
-
-fn kind_tag(kind: ClipboardKind) -> &'static str {
-    match kind {
-        ClipboardKind::Text => "text",
-        ClipboardKind::Image => "image",
-        ClipboardKind::Files => "files",
+fn capture_item(item: &ClipboardItem) -> history_write::CaptureItem<'_> {
+    history_write::CaptureItem {
+        id: &item.id,
+        kind: item.kind,
+        sub_kind: item.sub_kind,
+        group_id: item.group_id.as_deref(),
+        source_app_id: item.source_app_id.as_deref(),
+        content: &item.content,
+        content_hash: &item.content_hash,
+        search_text: item.search_text.as_deref(),
+        summary: item.summary.as_deref(),
+        file_types: item.file_types.as_deref(),
+        size: item.size,
+        width: item.width,
+        height: item.height,
+        use_count: item.use_count,
+        is_favorite: item.is_favorite,
+        is_pinned: item.is_pinned,
+        is_sensitive: item.is_sensitive,
+        platform: item.platform,
+        note: item.note.as_deref(),
+        created_at: item.created_at,
+        updated_at: item.updated_at,
     }
 }
 
-/// 入库主入口：按 `item.content_hash` 去重。
-/// 命中已有记录 → 复用 [`increment_item_use_count`] 累加并刷新 `updated_at`，不插入新行；
-/// 未命中 → 调用 [`insert_item`] 插入。返回生效行 id 与是否去重。
+/// 入库主入口：按 `item.content_hash` 去重，SQL 与事务由共享 core 执行。
 pub async fn upsert_item(pool: &SqlitePool, item: &ClipboardItem) -> Result<UpsertResult> {
-    upsert_item_with_groups(pool, item, std::iter::empty()).await
+    Ok(history_write::upsert_item(pool, &capture_item(item))
+        .await
+        .context("failed to persist clipboard capture")?)
 }
 
 /// Deduplicate before matching rules. Only the ID is needed, so long existing text
@@ -57,62 +56,9 @@ pub async fn upsert_item_with_groups<'a>(
     item: &ClipboardItem,
     candidates: impl Iterator<Item = &'a str> + Send,
 ) -> Result<UpsertResult> {
-    // Existing content needs one atomic write, without fetching long clipboard data.
-    if let Some(id) = bump_duplicate(pool, &item.content_hash).await? {
-        return Ok(UpsertResult { id, deduplicated: true });
-    }
-
-    // Reserve SQLite's writer lock before rechecking the missing hash. A
-    // concurrent capture/import cannot insert the same hash between this
-    // check and our insert. Historical duplicate rows remain unchanged.
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.context("begin clipboard capture")?;
-    if let Some(id) = bump_duplicate(&mut *tx, &item.content_hash).await? {
-        tx.commit().await.context("commit clipboard capture")?;
-        return Ok(UpsertResult { id, deduplicated: true });
-    }
-    if item.kind == ClipboardKind::Text && item.group_id.is_none() && !item.is_sensitive {
-        for id in candidates {
-            match sqlx::query_scalar::<_, String>("SELECT id FROM clipboard_groups WHERE id = ?")
-                .bind(id).fetch_optional(&mut *tx).await
-            {
-                Ok(Some(group)) => {
-                    let mut grouped = item.clone();
-                    grouped.group_id = Some(group);
-                    if insert_item(&mut *tx, &grouped).await.is_ok() {
-                        tx.commit().await.context("commit clipboard capture")?;
-                        return Ok(UpsertResult { id: item.id.clone(), deduplicated: false });
-                    }
-                    log::warn!("automatic category insert failed; retrying ungrouped");
-                    break;
-                }
-                Ok(None) => {}
-                Err(_) => {
-                    log::warn!("automatic category lookup failed; saving ungrouped");
-                    break;
-                }
-            }
-        }
-    }
-    insert_item(&mut *tx, item).await?;
-    tx.commit().await.context("commit clipboard capture")?;
-    Ok(UpsertResult { id: item.id.clone(), deduplicated: false })
-}
-
-async fn bump_duplicate<'e>(
-    executor: impl Executor<'e, Database = Sqlite>,
-    hash: &'e str,
-) -> Result<Option<String>> {
-    let id = sqlx::query_scalar(
-        "UPDATE clipboard_items SET use_count = use_count + 1, updated_at = ?
-         WHERE id = (SELECT id FROM clipboard_items WHERE content_hash = ? ORDER BY created_at DESC LIMIT 1)
-         RETURNING id",
-    )
-    .bind(Utc::now())
-    .bind(hash)
-    .fetch_optional(executor)
-    .await
-    .context("update duplicate clipboard item")?;
-    Ok(id)
+    Ok(history_write::upsert_item_with_groups(pool, &capture_item(item), candidates)
+        .await
+        .context("failed to persist clipboard capture")?)
 }
 
 /// 按 `content_hash` 查最近一条同内容记录（命中 `idx_clipboard_items_content_hash` 索引）。
@@ -135,37 +81,9 @@ pub async fn find_item_by_content_hash(
 
 /// 插入一条剪贴板记录（不做去重；去重请走 [`upsert_item`]）。
 pub async fn insert_item<'e>(executor: impl Executor<'e, Database = Sqlite>, item: &'e ClipboardItem) -> Result<()> {
-    sqlx::query(
-        "INSERT INTO clipboard_items \
-         (id, kind, sub_kind, group_id, source_app_id, content, content_hash, search_text, \
-          summary, file_types, size, width, height, use_count, is_favorite, is_pinned, is_sensitive, platform, note, \
-          created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(item.id.as_str())
-    .bind(item.kind)
-    .bind(item.sub_kind)
-    .bind(item.group_id.as_deref())
-    .bind(item.source_app_id.as_deref())
-    .bind(item.content.as_str())
-    .bind(item.content_hash.as_str())
-    .bind(item.search_text.as_deref())
-    .bind(item.summary.as_deref())
-    .bind(item.file_types.as_deref())
-    .bind(item.size)
-    .bind(item.width)
-    .bind(item.height)
-    .bind(item.use_count)
-    .bind(item.is_favorite)
-    .bind(item.is_pinned)
-    .bind(item.is_sensitive)
-    .bind(item.platform)
-    .bind(item.note.as_deref())
-    .bind(item.created_at)
-    .bind(item.updated_at)
-    .execute(executor)
-    .await
-    .context("failed to insert clipboard item")?;
+    history_write::insert_item(executor, &capture_item(item))
+        .await
+        .context("failed to insert clipboard item")?;
     Ok(())
 }
 

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "PasteAtlas"
-version = "0.6.0-alpha.17"
+version = "0.6.0-alpha.18"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3643,8 +3643,11 @@ dependencies = [
 
 [[package]]
 name = "paste3000-core"
-version = "0.6.0-alpha.17"
+version = "0.6.0-alpha.18"
 dependencies = [
+ "blake3",
+ "chrono",
+ "log",
  "regex",
  "serde",
  "serde_json",

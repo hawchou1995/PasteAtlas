@@ -11,7 +11,7 @@ use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions}, SqlitePool};
 use std::{error::Error, path::{Path, PathBuf}};
 use tempfile::TempDir;
 
-mod fixture {
+pub(super) mod fixture {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/paste-core/tests/support/native_fixture.rs"));
 }
 
@@ -83,7 +83,7 @@ pub struct Reader {
     _owned: TempDir,
 }
 
-fn own_file(directory: &Path, file: &Path) -> Result<()> {
+pub(super) fn own_file(directory: &Path, file: &Path) -> Result<()> {
     let meta = file.symlink_metadata()?;
     if !meta.file_type().is_file() || meta.file_type().is_symlink()
         || file.canonicalize()?.parent() != Some(directory.canonicalize()?.as_path())
@@ -92,6 +92,18 @@ fn own_file(directory: &Path, file: &Path) -> Result<()> {
         return Err("not the fresh controlled fixture file".into());
     }
     Ok(())
+}
+
+pub(super) async fn page(pool:&SqlitePool, q: &ClipboardItemQuery) -> Result<Page> {
+    if !(1..=50).contains(&q.limit) || !(0..=20_000).contains(&q.offset)
+        || q.keyword.as_ref().is_some_and(|s| s.chars().count()>256)
+    { return Err("query bounds exceeded".into()); }
+    let prepared=PreparedHistoryQuery::new(q);
+    let rows=history_read::fetch_history_list_page::<DateTime<Utc>>(pool,&prepared).await?
+        .into_iter().map(display_row).collect::<Vec<_>>();
+    let total=history_read::count_history_list(pool,&prepared).await?;
+    let has_more=q.offset+(rows.len() as i64)<total;
+    Ok(Page{rows,total,has_more})
 }
 
 impl Reader {
@@ -119,15 +131,7 @@ impl Reader {
     }
 
     pub async fn page(&self, q: &ClipboardItemQuery) -> Result<Page> {
-        if !(1..=50).contains(&q.limit) || !(0..=20_000).contains(&q.offset)
-            || q.keyword.as_ref().is_some_and(|s| s.chars().count()>256)
-        { return Err("query bounds exceeded".into()); }
-        let prepared=PreparedHistoryQuery::new(q);
-        let rows=history_read::fetch_history_list_page::<DateTime<Utc>>(&self.pool,&prepared).await?
-            .into_iter().map(display_row).collect::<Vec<_>>();
-        let total=history_read::count_history_list(&self.pool,&prepared).await?;
-        let has_more=q.offset+(rows.len() as i64)<total;
-        Ok(Page{rows,total,has_more})
+        page(&self.pool, q).await
     }
     pub async fn find(&self,id:&str)->Result<Option<DisplayRow>> {
         Ok(history_read::find_history_list_item::<DateTime<Utc>>(&self.pool,id).await?.map(display_row))

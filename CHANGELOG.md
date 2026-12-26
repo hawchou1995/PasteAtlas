@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.0-alpha.18] - Candidate
+
+- Share capture insertion and duplicate handling with the default Tauri host. The opt-in Slint lab exercises synthetic Windows clipboard notifications, list refresh and restart on a private guest fixture. No production native capture or paste is enabled.
+
 ## [0.6.0-alpha.17] - Candidate
 
 - Add an isolated, guest-only native Slint read-only history slice using the shared SQLite queries and existing list-summary mask, with synthetic fixtures only. The default Tauri application remains unchanged in behavior. Not a native replacement release.

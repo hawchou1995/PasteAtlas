@@ -12,6 +12,8 @@ pub mod history_query;
 #[cfg(feature = "sqlite-types")]
 pub mod history_read;
 pub mod history_view;
+#[cfg(feature = "sqlite-types")]
+pub mod history_write;
 pub mod image_text;
 pub mod ocr_layout;
 pub mod paths;

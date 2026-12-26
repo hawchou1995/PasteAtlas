@@ -1,6 +1,6 @@
 [package]
 name = "paste3000-native-readonly"
-version = "0.6.0-alpha.17"
+version = "0.6.0-alpha.18"
 edition = "2021"
 publish = false
 license = "Apache-2.0"
@@ -13,6 +13,12 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 tempfile = "3"
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 strip = "symbols"

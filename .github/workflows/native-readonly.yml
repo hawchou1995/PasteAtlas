@@ -1,14 +1,17 @@
-name: Paste3000 native readonly guest
+name: Paste3000 native Slint guest
 on:
   push:
-    branches: [feat/paste3000-native-alpha.17]
+    branches: [feat/paste3000-native-alpha.18]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   native-readonly:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.96.0 --profile minimal
@@ -23,21 +26,35 @@ jobs:
           name: Paste3000-native-readonly-lock
           path: experiments/native-slint-readonly/Cargo.lock
           if-no-files-found: error
-      - run: cargo +1.96.0 build --locked --manifest-path experiments/native-slint-readonly/Cargo.toml
+      - name: Test synthetic storage and listener guards without clipboard access
+        run: cargo +1.96.0 test --locked --release --manifest-path experiments/native-slint-readonly/Cargo.toml
+      - run: cargo +1.96.0 build --locked --release --manifest-path experiments/native-slint-readonly/Cargo.toml
       - name: Readonly shared query fixture contract
         shell: pwsh
         run: |
-          $exe=Resolve-Path experiments/native-slint-readonly/target/debug/paste3000-native-readonly.exe
+          $exe=Resolve-Path experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
           & $exe --guest-contract
           if ($LASTEXITCODE -ne 0) { throw 'Native readonly fixture contract failed' }
-          $rejected=Start-Process -FilePath $exe.Path -ArgumentList @('--guest-contract','production.db') -Wait -PassThru -WindowStyle Hidden
-          if ($rejected.ExitCode -eq 0) { throw 'Unexpected external path accepted' }
+          foreach ($mode in @('--guest-contract','--guest-ui','--guest-capture','--guest-capture-soak')) {
+            $rejected=Start-Process -FilePath $exe.Path -ArgumentList @($mode,'production.db') -Wait -PassThru -WindowStyle Hidden
+            if ($rejected.ExitCode -eq 0) { throw 'Unexpected external path accepted' }
+          }
       - name: Isolated actual Slint UI screenshot contract
         shell: pwsh
-        run: ./scripts/test-native-readonly-guest.ps1 -Exe experiments/native-slint-readonly/target/debug/paste3000-native-readonly.exe
+        run: ./scripts/test-native-readonly-guest.ps1 -Exe experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Paste3000-native-readonly-report
           path: ${{ runner.temp }}/paste3000-native-readonly-report/
-          if-no-files-found: warn
+          if-no-files-found: error
+      - name: M2 synthetic Win32 events, restart, first frame, 10k FTS and five-minute process tree
+        shell: pwsh
+        run: ./scripts/test-native-capture-guest.ps1 -Exe experiments/native-slint-readonly/target/release/paste3000-native-readonly.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paste3000-native-capture-report
+          path: |
+            ${{ runner.temp }}/paste3000-native-capture-report/capture.png
+            ${{ runner.temp }}/paste3000-native-capture-report/capture.json
+          if-no-files-found: error

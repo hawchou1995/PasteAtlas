@@ -1,4 +1,8 @@
-//! Read-only Slint integration lab; only runs in a disposable Windows guest.
+//! Isolated Slint guest. Read-only by default, synthetic capture by explicit mode.
+#[cfg(windows)]
+mod capture;
+#[cfg(windows)]
+mod guest_clipboard;
 mod reader;
 use paste3000_core::{history_query::{ClipboardGroupFilter,ClipboardItemQuery}, ClipboardItemSort,ClipboardKind};
 use reader::{DisplayRow, Reader};
@@ -220,6 +224,8 @@ fn guest_ui()->Result<(),Box<dyn Error>>{
 }
 
 fn main()->Result<(),Box<dyn Error>>{
+    #[cfg(windows)]
+    let started = std::time::Instant::now();
     reader::require_guest()?;
     let args=std::env::args().skip(1).collect::<Vec<_>>();
     match args.as_slice(){
@@ -227,6 +233,10 @@ fn main()->Result<(),Box<dyn Error>>{
             tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(reader::contract())
         }
         [mode] if mode=="--guest-ui"=>guest_ui(),
-        _=>Err("only --guest-contract or --guest-ui; no path argument accepted".into()),
+        #[cfg(windows)]
+        [mode] if mode=="--guest-capture" || mode=="--guest-capture-soak" => {
+            capture::run(started, mode=="--guest-capture-soak")
+        }
+        _=>Err("expected one explicit guest mode; no path argument accepted".into()),
     }
 }
