@@ -3,13 +3,12 @@
 //! and accepts only that owned, sequence-matched `WM_CLIPBOARDUPDATE`.
 
 use std::{
-    cell::Cell,
     error::Error,
     panic::{catch_unwind, AssertUnwindSafe},
     ptr,
     sync::{
         atomic::{AtomicBool, AtomicIsize, Ordering},
-        Arc, Condvar, Mutex, MutexGuard, TryLockError,
+        Arc, Condvar, Mutex, MutexGuard,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -17,7 +16,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{
         GetLastError, GlobalFree, ERROR_CLASS_ALREADY_EXISTS, HANDLE, HGLOBAL, HINSTANCE, HWND,
-        LPARAM, LRESULT, WPARAM,
+        WPARAM,
     },
     System::{
         DataExchange::{
@@ -77,7 +76,6 @@ struct Shared {
     state: Mutex<State>,
     cv: Condvar,
     stop: AtomicBool,
-    update_pending: AtomicBool,
     hwnd: AtomicIsize,
 }
 
@@ -93,7 +91,6 @@ impl Shared {
             }),
             cv: Condvar::new(),
             stop: AtomicBool::new(false),
-            update_pending: AtomicBool::new(false),
             hwnd: AtomicIsize::new(0),
         }
     }
@@ -118,12 +115,6 @@ struct Request {
 struct Inner {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
-}
-
-// The listener window is thread-affine. The Arc outlives the window guard,
-// which clears this pointer before the worker thread exits.
-thread_local! {
-    static ACTIVE_SHARED: Cell<*const Shared> = Cell::new(ptr::null());
 }
 
 /// Synthetic clipboard listener; construct only through [`Listener::start`].
@@ -364,7 +355,7 @@ fn run_listener_inner(shared: &Arc<Shared>) -> Result<(), String> {
 
     unsafe {
         let mut wc: WNDCLASSW = std::mem::zeroed();
-        wc.lpfnWndProc = Some(wnd_proc);
+        wc.lpfnWndProc = Some(DefWindowProcW);
         wc.hInstance = instance;
         wc.lpszClassName = class_name.as_ptr();
         if RegisterClassW(&wc) == 0 {
@@ -375,7 +366,6 @@ fn run_listener_inner(shared: &Arc<Shared>) -> Result<(), String> {
         }
     }
 
-    ACTIVE_SHARED.with(|cell| cell.set(Arc::as_ptr(shared)));
     let hwnd = unsafe {
         CreateWindowExW(
             0,
@@ -393,7 +383,6 @@ fn run_listener_inner(shared: &Arc<Shared>) -> Result<(), String> {
         )
     };
     if hwnd.is_null() {
-        ACTIVE_SHARED.with(|cell| cell.set(ptr::null()));
         return Err(format!("CreateWindowExW failed: {}", unsafe {
             GetLastError()
         }));
@@ -433,9 +422,18 @@ fn run_listener_inner(shared: &Arc<Shared>) -> Result<(), String> {
             if unsafe { PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) } == 0 {
                 break;
             }
-            unsafe {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
+            // WM_CLIPBOARDUPDATE is posted to this window. Consume it here,
+            // outside any reentrant window procedure and after the write has
+            // recorded its sequence. Never fabricate or re-post an update.
+            match msg.message {
+                WM_APP_CAPTURE => handle_capture_request(shared, hwnd, msg.wParam as u64),
+                WM_CLIPBOARDUPDATE_MSG => {
+                    handle_clipboard_update(shared, hwnd, &mut lock_state(shared));
+                }
+                _ => unsafe {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                },
             }
             if shared.stop.load(Ordering::Acquire) {
                 break;
@@ -449,49 +447,6 @@ fn run_listener_inner(shared: &Arc<Shared>) -> Result<(), String> {
         (Ok(()), Ok(())) => Ok(()),
         (Err(err), Ok(())) | (Ok(()), Err(err)) => Err(err),
         (Err(loop_err), Err(close_err)) => Err(format!("{loop_err}; {close_err}")),
-    }
-}
-
-unsafe extern "system" fn wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match msg {
-        WM_APP_CAPTURE => {
-            let id = wparam as u64;
-            ACTIVE_SHARED.with(|cell| {
-                let shared = cell.get();
-                if !shared.is_null() {
-                    handle_capture_request(&*shared, hwnd, id);
-                }
-            });
-            0
-        }
-        WM_CLIPBOARDUPDATE_MSG => {
-            ACTIVE_SHARED.with(|cell| {
-                let shared = cell.get();
-                if shared.is_null() {
-                    return;
-                }
-                let shared = &*shared;
-                // A synchronous update can re-enter while the write path holds
-                // the lock; defer it instead of deadlocking.
-                match shared.state.try_lock() {
-                    Ok(mut st) => handle_clipboard_update(shared, hwnd, &mut st),
-                    Err(TryLockError::WouldBlock) => {
-                        shared.update_pending.store(true, Ordering::Release);
-                    }
-                    Err(_) => {
-                        let mut st = lock_state(shared);
-                        handle_clipboard_update(shared, hwnd, &mut st);
-                    }
-                }
-            });
-            0
-        }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
@@ -521,7 +476,6 @@ impl WindowGuard {
             });
         }
         self.hwnd = ptr::null_mut();
-        ACTIVE_SHARED.with(|cell| cell.set(ptr::null()));
         match error {
             Some(err) => Err(err),
             None => Ok(()),
@@ -540,7 +494,6 @@ impl Drop for WindowGuard {
             }
             DestroyWindow(self.hwnd);
         }
-        ACTIVE_SHARED.with(|cell| cell.set(ptr::null()));
     }
 }
 
@@ -590,11 +543,9 @@ fn handle_capture_request(shared: &Shared, hwnd: HWND, id: u64) {
         _ => return,
     };
 
-    shared.update_pending.store(false, Ordering::Release);
     let seq = match write_synthetic(hwnd, sample.text()) {
         Ok(seq) => seq,
         Err(err) => {
-            shared.update_pending.store(false, Ordering::Release);
             if let Some(req) = st.pending.as_mut() {
                 if req.id == id && req.outcome.is_none() {
                     req.outcome = Some(Err(err));
@@ -610,10 +561,6 @@ fn handle_capture_request(shared: &Shared, hwnd: HWND, id: u64) {
             req.expected_seq = Some(seq);
         }
         _ => return,
-    }
-
-    if shared.update_pending.swap(false, Ordering::AcqRel) {
-        handle_clipboard_update(shared, hwnd, &mut st);
     }
 }
 
